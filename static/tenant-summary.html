@@ -137,7 +137,11 @@ body{background:var(--bg)!important;color:var(--text);font-family:Arial,sans-ser
 .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:none;grid-auto-flow:row dense}
 .kpi.c-teal{grid-column:1}.kpi.c-coral{grid-column:2}
 @media(max-width:350px){.kpi-grid{grid-template-columns:1fr}.kpi.c-teal,.kpi.c-coral{grid-column:1}}
-</style><style>.pct-month-box,.pct-month-box .pmname,.pct-month-box .pmval{color:#fff!important;font-weight:800!important}</style></head>
+</style><style>.pct-month-box,.pct-month-box .pmname,.pct-month-box .pmval{color:#fff!important;font-weight:800!important}</style><style id="pearl-summary">
+:root{--bg:#f3f5f6;--bg-2:#e9f2f3;--surface:#fff;--surface-2:#f7fafb;--surface-3:#e9f2f3;--border:#e0e7ec;--border-strong:#c7dce1;--text:#152b3b;--text-soft:#657686;--text-faint:#657686;--sky:#245768;--teal:#177b65;--coral:#bc2631;--sun:#a26b19;--grape:#598a9c;--shadow:0 12px 40px #1a3d4b08}
+body{font-family:Arial,sans-serif;font-size:16px}.shell{padding:24px 16px}.masthead h1{font-size:28px}.masthead::after{background:#245768}.masthead .subline,.asof{font-size:14px}.panel,.kpi,.chart-card{border-radius:16px}.kpi{padding:20px;text-align:center}.kpi-label{font-size:15px;font-weight:600}.kpi-sub{font-size:14px}.kpi-value{font-size:26px;color:var(--text)}.kpi.c-teal .kpi-value{color:var(--teal)}.kpi.c-coral .kpi-value{color:var(--coral)}.kpi-icon{margin-inline:auto}.chart-card h4,.elevation-card h4{font-size:16px}.chart-legend-item,.fixed-legend-row,.fixed-legend-row .amt{font-size:14px}.elevation-card{background:#e9f2f3!important}.chart-tooltip{background:#fff;color:#152b3b;border-color:#e0e7ec}footer{font-size:14px}.fixed-legend{max-height:260px}.chart-wrap{height:210px}
+@media(max-width:600px){.shell{padding:18px 10px}.kpi{padding:16px 12px}.kpi-value{font-size:23px}.kpi-label{font-size:14px}.chart-wrap{height:240px}}
+</style></head>
 <body>
 <div class="shell">
 
@@ -277,7 +281,7 @@ body{background:var(--bg)!important;color:var(--text);font-family:Arial,sans-ser
       const expBar = svgEl('rect',{ x:gx+groupW*0.12+barW+3, y:Math.min(expY,zeroY), width:barW, height:expH, rx:3, fill:'#b2342b' });
       svg.appendChild(expBar);
       bindTooltip(expBar, container, tt, ()=> `<b>${lab}</b><br>הוצאות: <b>${fmtILS(expenses[i])}</b>`);
-      const t = svgEl('text',{ x:gx+groupW/2, y:H-6, 'text-anchor':'middle', 'font-size':'8.5', 'font-family':'Rubik', fill:'#766b60' });
+      const t = svgEl('text',{ x:gx+groupW/2, y:H-6, 'text-anchor':'middle', 'font-size':'8.5', 'font-family':'Rubik', fill:'#657686' });
       t.textContent = lab.slice(0,3);
       svg.appendChild(t);
     });
@@ -303,9 +307,9 @@ body{background:var(--bg)!important;color:var(--text);font-family:Arial,sans-ser
       bindTooltip(p, container, tt, ()=> `<b>${it.name}</b><br>${fmtILS(it.amount)} (${(frac*100).toFixed(0)}%)`);
       svg.appendChild(p);
     });
-    const t1 = svgEl('text', { x:cx, y:cy-3, 'text-anchor':'middle', 'font-size':'15', 'font-weight':'700', 'font-family':'Roboto Mono', fill:'#38281f' });
+    const t1 = svgEl('text', { x:cx, y:cy-3, 'text-anchor':'middle', 'font-size':'15', 'font-weight':'700', 'font-family':'Roboto Mono', fill:'#152b3b' });
     t1.textContent = fmtILS(totalAmount);
-    const t2 = svgEl('text', { x:cx, y:cy+15, 'text-anchor':'middle', 'font-size':'9.5', 'font-family':'Rubik', fill:'#766b60' });
+    const t2 = svgEl('text', { x:cx, y:cy+15, 'text-anchor':'middle', 'font-size':'9.5', 'font-family':'Rubik', fill:'#657686' });
     t2.textContent = 'סה"כ חודשי';
     svg.appendChild(t1); svg.appendChild(t2);
     container.appendChild(svg);
@@ -364,3 +368,4 @@ body{background:var(--bg)!important;color:var(--text);font-family:Arial,sans-ser
 (()=>{if(parent===window)return;const report=()=>{const shell=document.querySelector('.shell');if(shell)parent.postMessage({type:'haruv-summary-height',height:Math.ceil(shell.scrollHeight+24)},'*')};if(window.ResizeObserver)new ResizeObserver(report).observe(document.querySelector('.shell'));window.addEventListener('load',report);window.addEventListener('resize',report);report()})();
 </script></body>
 </html>
+
