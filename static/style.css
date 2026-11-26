@@ -158,3 +158,6 @@ details.login-help p{margin:8px 0 0;line-height:1.65;font-weight:400}
 #collection-warnings .collection-alert small{display:block;font-size:11px}
 #collection-warnings .collection-apartment{margin-top:4px;font-weight:700}
 @media(max-width:900px){.portal-sidebar{position:static;max-height:none;overflow:visible}.portal-sidebar .portal-navigation{padding-inline:0}#collection-warnings:not([hidden]){margin-inline:0}}
+
+/* One monthly layout for all authorized active EV views. */
+.payment-note .ev-payment-note{display:block;-webkit-line-clamp:unset;line-height:1.5;margin-top:3px;white-space:normal;overflow-wrap:anywhere}.payment-note>span:empty{display:none}
