@@ -85,15 +85,16 @@
     greetingDate.textContent = new Intl.DateTimeFormat(window.HaruvI18n.locale, {
       weekday:'long', month:'long', day:'numeric', timeZone:'Asia/Jerusalem'
     }).format(now);
-    if (!residentName) {
-      greeting.textContent = window.HaruvI18n.t('הדירה שלי');
-      return;
-    }
     const hour = Number(hourInIsrael.format(now));
     const timeOfDay = hour >= 5 && hour < 12 ? 0 : hour >= 12 && hour < 17 ? 1 : 2;
+    const salutation = salutations[language][timeOfDay];
+    if (!residentName) {
+      greeting.textContent = salutation;
+      return;
+    }
     const name = document.createElement('bdi');
     name.textContent = localizedName(residentName);
-    greeting.replaceChildren(salutations[language][timeOfDay] + (language === 'he' ? ' ' : ', '), name);
+    greeting.replaceChildren(salutation + (language === 'he' ? ' ' : ', '), name);
   }
 
   window.HaruvDesign = {
