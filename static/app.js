@@ -13,6 +13,7 @@
   };
   Object.assign(window.HARUV_TRANSLATIONS, strings);
   const greeting = document.getElementById('resident-greeting');
+  const greetingDate = document.getElementById('resident-greeting-date');
   const family = document.getElementById('login-family');
   document.getElementById('portal').style.setProperty('--haruv-family-image', 'url("' + family.getAttribute('src') + '")');
   const results = document.getElementById('portal-search-results');
@@ -79,11 +80,16 @@
 
   function renderGreeting() {
     const language = window.HaruvI18n.language;
+    const now = new Date();
+    greetingDate.dateTime = now.toLocaleDateString('sv-SE', {timeZone:'Asia/Jerusalem'});
+    greetingDate.textContent = new Intl.DateTimeFormat(window.HaruvI18n.locale, {
+      weekday:'long', month:'long', day:'numeric', timeZone:'Asia/Jerusalem'
+    }).format(now);
     if (!residentName) {
       greeting.textContent = window.HaruvI18n.t('הדירה שלי');
       return;
     }
-    const hour = Number(hourInIsrael.format(new Date()));
+    const hour = Number(hourInIsrael.format(now));
     const timeOfDay = hour >= 5 && hour < 12 ? 0 : hour >= 12 && hour < 17 ? 1 : 2;
     const name = document.createElement('bdi');
     name.textContent = localizedName(residentName);
