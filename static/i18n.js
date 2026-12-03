@@ -42,7 +42,8 @@
   const parent=node.parentElement;if(!parent||parent.closest(protectedSelector))return;
   let record=originals.get(node);
   if(!record||node.nodeValue!==record.rendered)record={source:node.nodeValue};
-  const next=language==='he'?record.source:t(record.source);
+  const translated=language==='he'?record.source:t(record.source);
+  const next=translated===record.source?record.source:record.source.match(/^\s*/)[0]+translated+record.source.match(/\s*$/)[0];
   record.rendered=next;originals.set(node,record);if(node.nodeValue!==next)node.nodeValue=next;
  }
  function apply(root=document.body){
