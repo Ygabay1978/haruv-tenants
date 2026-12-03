@@ -237,7 +237,22 @@ body.login-mode .login-content #email-form button:hover,body.login-mode .login-c
 #portal .portal-navigation button[aria-selected=true] .nav-icon{background:#edf0ed;color:#233239}
 #portal .portal-content>.section-heading,#portal .portal-content .section-heading{background:#1a242eea;border-radius:14px;padding:16px;color:#f4f7f8}
 #portal .section-heading :is(h2,p,.eyebrow){color:#f4f7f8}
-@media(min-width:1320px){#portal:not([hidden]){padding-left:clamp(190px,20vw,285px);grid-template-columns:190px minmax(0,1fr)}}
+@media(min-width:1050px){
+  #portal:not([hidden]){
+    --family-panel-width:clamp(245px,25vw,330px);
+    padding-left:calc(var(--family-panel-width) + 20px);
+    grid-template-columns:clamp(170px,14vw,190px) minmax(0,1fr);
+  }
+  #portal .haruv-family-background{
+    width:var(--family-panel-width);
+    height:auto;
+    aspect-ratio:4/5;
+    opacity:.94;
+    mask-image:none;
+  }
+  #portal .haruv-family-background:before{border-radius:18px;mask-image:none}
+  #portal .haruv-family-background:after{height:clamp(55px,7vw,90px);opacity:.38}
+}
 @media(max-width:900px){#portal .portal-navigation button{justify-content:center}#portal .portal-actions{justify-self:end}}
 @media(max-width:700px){body.login-mode .login-photo{min-height:0;aspect-ratio:4/5}.haruv-family-background{width:78%;height:360px;opacity:.46}}
 @media(max-width:540px){#portal .portal-hero{grid-template-columns:1fr;gap:10px}#portal .portal-actions{grid-column:1;grid-row:2;justify-self:start}#portal .portal-navigation button{flex-direction:column;gap:4px;font-size:13px}}
