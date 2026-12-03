@@ -194,7 +194,7 @@ def app(env, start):
     path, method = env.get('PATH_INFO','/'), env.get('REQUEST_METHOD','GET')
     if method=='OPTIONS' and path.startswith('/api/'):
         return respond({}) if env.get('HTTP_ORIGIN')==DASHBOARD_ORIGIN else respond({'error':'מקור לא מורשה'},'403 Forbidden')
-    if method=='GET' and path in ('/notice-editor.js','/notice-rich.css'):
+    if method=='GET' and path in ('/notice-editor.js','/notice-rich.css','/i18n.js','/i18n-catalog.js','/i18n.css'):
         mime='text/css' if path.endswith('.css') else 'application/javascript'
         return respond((ROOT/'static'/path[1:]).read_text(),kind=mime+'; charset=utf-8')
     if method == 'GET' and path in ('/','/admin','/app.js','/admin.js','/style.css','/dashboard-connect','/dashboard-connect.js','/receipt-issue','/receipts.js'):
@@ -533,3 +533,4 @@ def app(env, start):
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
