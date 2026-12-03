@@ -244,11 +244,11 @@ body.login-mode .login-content #email-form button:hover,body.login-mode .login-c
     grid-template-columns:clamp(170px,14vw,190px) minmax(0,1fr);
   }
   #portal .haruv-family-background{
-    left:calc(-1 * min(5vw, 56px));
-    width:calc(var(--family-panel-width) + min(5vw, 56px));
+    left:calc(50% - 50vw);
+    width:calc(var(--family-panel-width) + 50vw - 50%);
     height:clamp(600px,94svh,940px);
     opacity:.66;
-    mask-image:linear-gradient(to right, transparent, black 15%, black 76%, transparent);
+    mask-image:linear-gradient(to right, #000b 0%, black 17%, black 77%, transparent 100%);
   }
   #portal .haruv-family-background:before{
     background-size:cover;
