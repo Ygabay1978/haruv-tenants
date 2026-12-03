@@ -45,7 +45,7 @@
     notary:['notary','كاتب عدل','нотариус'], lawyer:['Attorney','محامٍ','Адвокат'],
     and:['and','و','и']
   };
-  const givenNames = new Set('יניב בני אורלי אמיר אבי אורי דוד משה יעקב שרה רחל דנה רון רוני טל מיכל מיכאל יוסי יוסף שלמה אלי אלון יעל מני אברהם ישראל דניאל נועה גיל נטלי'.split(' '));
+  const givenNames = new Set('שרית ליאור שלי רעות שניר שרון אריה מרים לימור ליטל דני ניר אביה עמית רויטל דרור רונן אלעד שמעון לירון רונית הרצל נדב שחר חני גליה אפרים איתן מאיר אלן קמונה פביאן סימה ספיר יהודה לוסי צחי טוני דניאלה סמדר עומר איזבל חיים אליעד עינת בועז אליאס ליאת סנדי שגיא נתן אולג ירין טלי נורמן אלרועי אריק ענת אור עדי נטליה ויאצסלב תומר בני איל סולימאן יניב בני אורלי אמיר אבי אורי דוד משה יעקב שרה רחל דנה רון רוני טל מיכל מיכאל יוסי יוסף שלמה אלי אלון יעל מני אברהם ישראל דניאל נועה גיל נטלי'.split(' '));
   const letters = Object.fromEntries(Array.from('אבגדהוזחטיכךלמםנןסעפףצץקרשת').map((letter,i) => [letter,[
     'a b g d h v z ch t y k kh l m m n n s a p f ts ts k r sh t'.split(' ')[i],
     'ا ب غ د ه و ز ح ط ي ك خ ل م م ن ن س ع پ ف ص ص ق ر ش ت'.split(' ')[i],
@@ -79,7 +79,21 @@
   function localizedNames(value) {
     return String(value || '').split(/(\n|\s+\/\s+|,\s*)/).map((part,i) => i%2 ? part : localizedName(part)).join('');
   }
-  let residentName = null;
+  let residentName = [];
+  function firstNames(record) {
+    if (!record || typeof record.name !== 'string') return [];
+    const raw = record.name.trim();
+    if (!raw || /בע[״"]מ|ח\.פ\./.test(raw)) return [];
+    if (record.isFirstName) return [raw];
+    return raw.split(/\s+ו(?=[א-ת])|\s+and\s+|\s*[/,&]\s*/i).flatMap(part => {
+      const tokens = part.trim().split(/\s+/);
+      const known = tokens.find(token => givenNames.has(token));
+      if (known) return [known];
+      // Preserve a Latin given name; never invent a Hebrew name when order is unknown.
+      return /^[A-Za-zА-Яа-яЁё\u0600-\u06ff]+$/.test(tokens[0]||'') ? [tokens[0]] : [];
+    });
+  }
+
 
   function renderGreeting() {
     const language = window.HaruvI18n.language;
@@ -91,35 +105,38 @@
     const hour = Number(hourInIsrael.format(now));
     const timeOfDay = hour >= 5 && hour < 12 ? 0 : hour >= 12 && hour < 17 ? 1 : 2;
     const salutation = salutations[language][timeOfDay];
-    if (!residentName) {
+    if (!residentName.length) {
       greeting.textContent = salutation;
       return;
     }
     const name = document.createElement('bdi');
-    name.textContent = localizedName(residentName);
+    const joiner = {he:' ו',en:' and ',ar:' و',ru:' и '}[language];
+    name.textContent = residentName.map(localizedName).join(joiner);
     greeting.replaceChildren(salutation + (language === 'he' ? ' ' : ', '), name);
   }
 
   window.HaruvDesign = {
     localizedName, localizedNames,
-    setResident(apartments) {
+    setResident(apartments, preview = null) {
       const names = new Set();
       for (const {data} of apartments) {
-        const record = data.residentGreetingName;
-        if (!record || typeof record.name !== 'string') continue;
-        const name = record.name.trim();
-        if (!name) continue;
-        if (record.isFirstName) {
-          names.add(name);
-        } else if (!/[&/,]|\s(?:and|ו[א-ת]{2,})\s/i.test(name)) {
-          names.add(orderedName(name).split(/\s+/)[0]);
+        let records = [];
+        if (preview) {
+          const role = preview.role === 'committee' ? ((data.tenants||[]).length ? 'tenant' : 'owner') : preview.role;
+          const contacts = data[role === 'owner' ? 'ownerContacts' : 'tenantContacts'];
+          if (Array.isArray(contacts) && contacts.length) records = contacts.map(c => ({name:c.firstName || c.name,isFirstName:!!c.firstName}));
+          else records = (data[role === 'owner' ? 'owners' : 'tenants'] || []).map(name => ({name}));
+        } else if (data.residentGreetingName) {
+          // Ordinary sessions use only the name matched to the authenticated email by the server.
+          records = [data.residentGreetingName];
         }
+        for (const record of records) for (const name of firstNames(record)) names.add(name);
       }
-      residentName = names.size === 1 ? names.values().next().value : null;
+      residentName = [...names];
       renderGreeting();
     },
     clear() {
-      residentName = null;
+      residentName = [];
       query.value = '';
       results.replaceChildren();
       renderGreeting();
@@ -392,7 +409,7 @@ function evComparison(ev,limit,box){
 function help(contacts){
  for(const [container,section] of [['help-contacts','help-section'],['login-help-contacts','login-support']]){
   const parent=$(container);parent.replaceChildren();
-  for(const c of contacts||[]){const card=document.createElement('div');card.className='help-contact';text('strong',c.name,card);text('p',c.topics,card);const phone=text('a',c.phone.replace(/^(052)([0-9]{7})$/,'$1-$2'),card);phone.href='tel:'+c.phone.replace(/[^+0-9]/g,'');phone.dir='ltr';parent.appendChild(card)}$(section).hidden=!parent.children.length;
+  for(const c of contacts||[]){const card=document.createElement('div');card.className='help-contact';const contactName=text('strong',window.HaruvDesign.localizedName(c.name),card);contactName.dataset.noTranslate='';text('p',c.topics,card);const phone=text('a',c.phone.replace(/^(052)([0-9]{7})$/,'$1-$2'),card);phone.href='tel:'+c.phone.replace(/[^+0-9]/g,'');phone.dir='ltr';parent.appendChild(card)}$(section).hidden=!parent.children.length;
  }
 }
 function syncApartmentPicker(){
@@ -434,7 +451,7 @@ function updateViewerRoles(){
 }
 async function load(){
   const result=previewSelection?await api('/api/preview',previewSelection):await api('/api/apartments');if(/^[a-f0-9]{32}$/.test(new URLSearchParams(location.search).get('dashboard')||'')){location.replace('/dashboard-connect?state='+new URLSearchParams(location.search).get('dashboard'));return}if(new URLSearchParams(location.search).get('admin')==='1'){const apt=new URLSearchParams(location.search).get('apt');location.replace('/admin'+(/^[0-9]{1,3}$/.test(apt||'')?'?apt='+apt:'')+(['note','message'].includes(new URLSearchParams(location.search).get('kind'))?(/^[0-9]{1,3}$/.test(apt||'')?'&':'?')+'kind='+new URLSearchParams(location.search).get('kind'):''));return}$('apartments').replaceChildren();
-  if(!result.preview)window.HaruvDesign.setResident(result.apartments);
+  window.HaruvDesign.setResident(result.apartments,result.preview||null);
   usagePreview=!!result.preview;usageApt=usagePreview?null:result.apartments[0]?.apt??null;usageObserver.disconnect();
   help(result.apartments[0]?.data.support||[]);
   $('viewer-controls').hidden=!result.canPreview;
