@@ -24,6 +24,57 @@
     ar:['صباح الخير', 'طاب نهارك', 'مساء الخير'],
     ru:['Доброе утро', 'Добрый день', 'Добрый вечер']
   };
+  const words = {
+    יניב:['Yaniv','يانيف','Янив'], גבאי:['Gabay','غاباي','Габай'], בני:['Beni','بيني','Бени'],
+    סולימאן:['Suleiman','سليمان','Сулейман'], הרוניאן:['Harounian','هارونيان','Аруниан'],
+    אורלי:['Orly','أورلي','Орли'], אמיר:['Amir','أمير','Амир'], מור:['Mor','مور','Мор'],
+    כוכב:['Kochav','كوخاف','Кохав'], נטלי:['Natalie','ناتالي','Натали'], קדם:['Kedem','كيدم','Кедем'],
+    לוי:['Levi','ليفي','Леви'], אבי:['Avi','آفي','Ави'], בן:['Ben','بن','Бен'],
+    כליפא:['Kalifa','خليفة','Калифа'], כהן:['Cohen','كوهين','Коэн'], אורי:['Ori','أوري','Ори'],
+    דוד:['David','دافيد','Давид'], משה:['Moshe','موشيه','Моше'], יעקב:['Yaakov','يعقوب','Яаков'],
+    שרה:['Sarah','سارة','Сара'], רחל:['Rachel','راحيل','Рахель'], דנה:['Dana','دانا','Дана'],
+    רון:['Ron','رون','Рон'], רוני:['Roni','روني','Рони'], טל:['Tal','تال','Таль'],
+    מיכל:['Michal','ميخال','Михаль'], מיכאל:['Michael','ميخائيل','Михаэль'],
+    יוסי:['Yossi','يوسي','Йоси'], יוסף:['Yosef','يوسف','Йосеф'], שלמה:['Shlomo','شلومو','Шломо'],
+    אלי:['Eli','إيلي','Эли'], אלון:['Alon','ألون','Алон'], יעל:['Yael','ياعيل','Яэль'],
+    מני:['Meni','ميني','Мени'], בכר:['Bachar','باخار','Бахар'], גרבי:['Gerbi','جيربي','Герби'],
+    אברהם:['Avraham','أفراهام','Авраам'], ישראל:['Israel','يسرائيل','Исраэль'],
+    דניאל:['Daniel','دانيال','Даниэль'], נועה:['Noa','نوعا','Ноа'], גיל:['Gil','غيل','Гиль'],
+    אדלר:['Adler','أدلر','Адлер'], פרידמן:['Friedman','فريدمان','Фридман'],
+    notary:['notary','كاتب عدل','нотариус'], lawyer:['Attorney','محامٍ','Адвокат'],
+    and:['and','و','и']
+  };
+  const givenNames = new Set('יניב בני אורלי אמיר אבי אורי דוד משה יעקב שרה רחל דנה רון רוני טל מיכל מיכאל יוסי יוסף שלמה אלי אלון יעל מני אברהם ישראל דניאל נועה גיל נטלי'.split(' '));
+  const letters = Object.fromEntries(Array.from('אבגדהוזחטיכךלמםנןסעפףצץקרשת').map((letter,i) => [letter,[
+    'a b g d h v z ch t y k kh l m m n n s a p f ts ts k r sh t'.split(' ')[i],
+    'ا ب غ د ه و ز ح ط ي ك خ ل م م ن ن س ع پ ف ص ص ق ر ش ت'.split(' ')[i],
+    'а б г д х в з х т й к х л м м н н с а п ф ц ц к р ш т'.split(' ')[i]
+  ]]));
+  // Existing curated translations take precedence over approximate phonetic spellings.
+  function localizedName(source) {
+    const raw = String(source || '').trim();
+    const language = window.HaruvI18n.language;
+    const parts = raw.split(/\s+/);
+    if (parts.length === 2 && !givenNames.has(parts[0]) && givenNames.has(parts[1])) parts.reverse();
+    const ordered = parts.join(' ');
+    if (language === 'he') return ordered;
+    const i = ['en','ar','ru'].indexOf(language);
+    const curated = window.HaruvI18n.t(raw);
+    if (curated !== raw) return curated;
+    return ordered.replace(/ו?עו["״]ד|ו?נוטריון|[א-ת]+/g, token => {
+      const bare = token.replace(/^ו(?=עו["״]ד|נוטריון)/,'');
+      if (/^עו["״]ד$/.test(bare) || bare === 'נוטריון') {
+        return (bare !== token ? words.and[i]+' ' : '') + words[bare === 'נוטריון' ? 'notary' : 'lawyer'][i];
+      }
+      if (Object.hasOwn(words,token)) return words[token][i];
+      if (token.startsWith('ו') && Object.hasOwn(words,token.slice(1))) return words.and[i]+' '+words[token.slice(1)][i];
+      const spelling = Array.from(token, letter => letters[letter]?.[i] ?? letter).join('');
+      return spelling.charAt(0).toLocaleUpperCase(language)+spelling.slice(1);
+    });
+  }
+  function localizedNames(value) {
+    return String(value || '').split(/(\n|\s+\/\s+|,\s*)/).map((part,i) => i%2 ? part : localizedName(part)).join('');
+  }
   let residentName = null;
 
   function renderGreeting() {
@@ -35,11 +86,12 @@
     const hour = Number(hourInIsrael.format(new Date()));
     const timeOfDay = hour >= 5 && hour < 12 ? 0 : hour >= 12 && hour < 17 ? 1 : 2;
     const name = document.createElement('bdi');
-    name.textContent = residentName;
+    name.textContent = localizedName(residentName);
     greeting.replaceChildren(salutations[language][timeOfDay] + (language === 'he' ? ' ' : ', '), name);
   }
 
   window.HaruvDesign = {
+    localizedName, localizedNames,
     setResident(apartments, verifiedEmail) {
       const names = new Set();
       if (verifiedEmail) {
@@ -48,8 +100,8 @@
             if (!roles.includes(role)) continue;
             for (const contact of data[key] || []) {
               if (contact?.email?.trim().toLowerCase() !== verifiedEmail) continue;
-              const first = contact.name?.trim().split(/\s+/)[0];
-              if (first && /\p{L}/u.test(first)) names.add(first);
+              const full = contact.name?.trim();
+              if (full && /\p{L}/u.test(full)) names.add(full);
             }
           }
         }
@@ -120,7 +172,22 @@
   });
 })();
 
-const $=id=>document.getElementById(id);let address='',verifiedAddress='',previewSelection=null,viewerContextLoaded=false,viewerApartments=[];
+const $=id=>document.getElementById(id);let address='',previewSelection=null,viewerContextLoaded=false,viewerApartments=[];
+const residentSessionKey='haruv.verified-resident';
+const accountChangeKey='haruv.account-change';
+let verifiedAddress='';
+try{verifiedAddress=sessionStorage.getItem(residentSessionKey)||'';}catch{}
+function rememberResident(email){
+  verifiedAddress=email.trim().toLowerCase();
+  try{
+    if(verifiedAddress)sessionStorage.setItem(residentSessionKey,verifiedAddress);
+    else sessionStorage.removeItem(residentSessionKey);
+  }catch{}
+}
+function notifyAccountChange(){try{localStorage.setItem(accountChangeKey,crypto.randomUUID());}catch{}}
+window.addEventListener('storage',event=>{
+  if(event.key===accountChangeKey){rememberResident('');window.HaruvDesign.clear();}
+});
 const money=x=>new Intl.NumberFormat(window.HaruvI18n?.locale||'he-IL',{style:'currency',currency:'ILS',minimumFractionDigits:2,maximumFractionDigits:2}).format(x||0);
 async function api(path,body){const r=await fetch(path+(path.includes('?')?'&':'?')+'lang='+(window.HaruvI18n?.language||'he'),{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data=await r.json();if(r.ok&&data._translations)window.HaruvI18n?.addTranslations(data._translations);if(!r.ok){const error=new Error(data.error||'אירעה שגיאה');error.status=r.status;throw error}return data}
 function message(text,error=false){$('message').textContent=text;$('message').className=error?'error':''}
@@ -131,7 +198,7 @@ const usageObserver=new IntersectionObserver(entries=>{for(const entry of entrie
 for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,()=>lastInteraction=Date.now(),{passive:true});
 setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastInteraction<5*60000)trackUsage('active')},60000);
 function observeUsage(el,page,apt){el.dataset.usagePage=page;if(apt!==null&&apt!==undefined)el.dataset.usageApt=apt;usageObserver.observe(el)}
-function clear(){verifiedAddress='';window.HaruvDesign.clear();window.HaruvI18n?.clearPrivateTranslations();noticeViewObserver.disconnect();for(const timer of noticeViewTimers.values())clearTimeout(timer);noticeViewTimers.clear();noticeViewDone.clear();usageObserver.disconnect();usageSeen.clear();servicesLoaded=false;activePortalTab='apartment';for(const key of ['apartment','building','services','calendar','regulations']){if(!$(key+'-pane'))continue;$(key+'-pane').hidden=key!=='apartment';document.querySelector('[data-portal-tab="'+key+'"]').setAttribute('aria-selected',String(key==='apartment'))}usageApt=null;usagePreview=false;previewSelection=null;viewerContextLoaded=false;viewerApartments=[];closeApartmentPicker();$('viewer-apt').replaceChildren();$('viewer-apt-options')?.replaceChildren();syncApartmentPicker();$('viewer-controls').hidden=true;document.body.classList.add('login-mode');if($('access-dialog').open)$('access-dialog').close();$('access-detail').replaceChildren(); $('portal').hidden=true;$('help-contacts').replaceChildren();$('summary').removeAttribute('src');$('apartments').replaceChildren();renderCollectionWarnings([]);$('services-list').replaceChildren();$('services-disclaimer').textContent='';$('login').hidden=false;$('code').value=''; }
+function clear(){rememberResident('');window.HaruvDesign.clear();window.HaruvI18n?.clearPrivateTranslations();noticeViewObserver.disconnect();for(const timer of noticeViewTimers.values())clearTimeout(timer);noticeViewTimers.clear();noticeViewDone.clear();usageObserver.disconnect();usageSeen.clear();servicesLoaded=false;activePortalTab='apartment';for(const key of ['apartment','building','services','calendar','regulations']){if(!$(key+'-pane'))continue;$(key+'-pane').hidden=key!=='apartment';document.querySelector('[data-portal-tab="'+key+'"]').setAttribute('aria-selected',String(key==='apartment'))}usageApt=null;usagePreview=false;previewSelection=null;viewerContextLoaded=false;viewerApartments=[];closeApartmentPicker();$('viewer-apt').replaceChildren();$('viewer-apt-options')?.replaceChildren();syncApartmentPicker();$('viewer-controls').hidden=true;document.body.classList.add('login-mode');if($('access-dialog').open)$('access-dialog').close();$('access-detail').replaceChildren(); $('portal').hidden=true;$('help-contacts').replaceChildren();$('summary').removeAttribute('src');$('apartments').replaceChildren();renderCollectionWarnings([]);$('services-list').replaceChildren();$('services-disclaimer').textContent='';$('login').hidden=false;$('code').value=''; }
 function people(data,box){
   if(!Array.isArray(data.owners)&&!Array.isArray(data.tenants)) return;
   const group=document.createElement('div');group.className='people';
@@ -141,7 +208,7 @@ function people(data,box){
     const col=document.createElement('section');col.className='people-group people-'+key;text('h3',label,col);
     const contacts=Array.isArray(data[key==='owners'?'ownerContacts':'tenantContacts'])?data[key==='owners'?'ownerContacts':'tenantContacts']:[];
     for(const name of names){
-      const person=document.createElement('div');person.className='person';const e=text('div',name,person);e.className='person-name';
+      const person=document.createElement('div');person.className='person';const e=text('div',window.HaruvDesign.localizedName(name),person);e.className='person-name';
       const contact=contacts.find(c=>c.name===name);
       if(contact){
         if(contact.phone&&contact.phone!=='-'){const phone=text('a',contact.phone,person);phone.href='tel:'+contact.phone.replace(/[^+0-9]/g,'');phone.className='person-contact';phone.dir='ltr'}
@@ -160,7 +227,7 @@ function accessButtons(data,apt,box){
     const cell=document.createElement('section');cell.className='access-inline access-'+key;
     text('h3',label,cell);
     const names=data.access&&typeof data.access[key]==='string'?data.access[key].trim():'';
-    text('div',names||'לא רשומה הרשאה',cell).className='access-names'+(names?'':' access-unavailable');
+    text('div',names?window.HaruvDesign.localizedNames(names):'לא רשומה הרשאה',cell).className='access-names'+(names?'':' access-unavailable');
     if(key==='gym'&&names){
       const booking=text('a','קביעת תור לאימון בחד״כ',cell);
       booking.href='https://calendly.com/gym-zait10';booking.target='_blank';booking.rel='noopener noreferrer';
@@ -331,14 +398,14 @@ function help(contacts){
 function syncApartmentPicker(){
  if(!$('viewer-apt-picker'))return;
  const apartment=viewerApartments.find(a=>String(a.apt)===$('viewer-apt').value);
- $('viewer-apt-selected').textContent=apartment?'דירה '+apartment.apt+' · '+(apartment.owners.join(' / ')||'לא רשומים בעלי דירה'):'בחירת דירה';
+ $('viewer-apt-selected').textContent=apartment?'דירה '+apartment.apt+' · '+(apartment.owners.map(window.HaruvDesign.localizedName).join(' / ')||'לא רשומים בעלי דירה'):'בחירת דירה';
  for(const row of $('viewer-apt-options').querySelectorAll('button')){const selected=row.dataset.apt===$('viewer-apt').value;row.classList.toggle('picker-selected',selected);row.setAttribute('aria-pressed',String(selected));}
 }
 function closeApartmentPicker(restoreFocus=false){if(!$('viewer-apt-picker'))return;$('viewer-apt-menu').hidden=true;$('viewer-apt-picker').setAttribute('aria-expanded','false');if(restoreFocus)$('viewer-apt-picker').focus();}
 function renderApartmentPicker(){
  if(!$('viewer-apt-picker'))return;
  const host=$('viewer-apt-options'),query=$('viewer-apt-search').value.trim().toLocaleLowerCase('he');host.replaceChildren();
- for(const a of viewerApartments){const owners=a.owners.filter(Boolean),tenants=a.tenants.filter(Boolean);if(query&&!([String(a.apt),...owners,...tenants].join(' ').toLocaleLowerCase('he').includes(query)))continue;
+ for(const a of viewerApartments){const owners=a.owners.filter(Boolean).map(window.HaruvDesign.localizedName),tenants=a.tenants.filter(Boolean).map(window.HaruvDesign.localizedName);if(query&&!([String(a.apt),...a.owners,...a.tenants,...owners,...tenants].join(' ').toLocaleLowerCase('he').includes(query)))continue;
  const row=text('button','',host);row.type='button';row.className='apartment-picker-option';row.dataset.apt=String(a.apt);row.setAttribute('aria-label','דירה '+a.apt+' · בעלי הדירה: '+(owners.join(', ')||'לא רשומים')+' · שוכרים: '+(tenants.join(', ')||'לא רשומים'));
  text('span',String(a.apt),row).className='picker-apartment-number';text('span',owners.join(' / ')||'לא רשומים בעלי דירה',row).className='picker-owner-names';text('span',tenants.join(' / ')||'לא רשומים שוכרים',row).className=tenants.length?'picker-tenant-names':'picker-tenant-names picker-no-tenants';
  row.onclick=()=>{$('viewer-apt').value=String(a.apt);closeApartmentPicker(true);$('viewer-apt').dispatchEvent(new Event('change',{bubbles:true}));};
@@ -426,9 +493,9 @@ async function selectApartment(){
 $('viewer-form').onsubmit=e=>e.preventDefault();$('viewer-apt').onchange=selectApartment;$('viewer-role').onchange=selectApartment;
 window.addEventListener('message',event=>{if(event.source!==$('summary').contentWindow||event.data?.type!=='haruv-summary-height')return;const height=Number(event.data.height);if(Number.isFinite(height)&&height>=300&&height<=6000)$('summary').style.height=height+'px'});
 $('email-form').onsubmit=e=>{e.preventDefault();busy(e.target,async()=>{address=$('email').value;const r=await api('/api/send-code',{email:address});message(r.message);$('email-form').hidden=true;$('code-form').hidden=false;$('code').focus()})};
-$('code-form').onsubmit=e=>{e.preventDefault();busy(e.target,async()=>{await api('/api/verify-code',{email:address,code:$('code').value});verifiedAddress=address.trim().toLowerCase();await load()})};
+$('code-form').onsubmit=e=>{e.preventDefault();busy(e.target,async()=>{await api('/api/verify-code',{email:address,code:$('code').value});notifyAccountChange();rememberResident(address);await load()})};
 $('back').onclick=()=>{$('code-form').hidden=true;$('email-form').hidden=false;$('code').value='';message('')};
-$('logout').onclick=async()=>{try{await api('/api/logout',{})}finally{clear();$('back').click()}};
+$('logout').onclick=async()=>{try{await api('/api/logout',{})}finally{notifyAccountChange();clear();$('back').click()}};
 api('/api/support').then(r=>help(r.contacts)).catch(()=>{});
 load().catch(()=>clear());
 setInterval(async()=>{if(!$('portal').hidden){try{await load()}catch(e){clear();message('יש להתחבר מחדש',true)}}},60000);
@@ -436,7 +503,7 @@ setInterval(async()=>{if(!$('portal').hidden){try{await load()}catch(e){clear();
 document.querySelectorAll('.building-photo').forEach(img=>img.addEventListener('error',()=>{img.hidden=true}));
 
 let activePortalTab='apartment',servicesLoaded=false;
-async function showServices(){const data=await api('/api/services');$('services-disclaimer').textContent=data.disclaimer;const list=$('services-list');list.replaceChildren();if(!data.providers.length)text('p','בעלי מקצוע ונותני שירותים יופיעו כאן לאחר שהוועד יוסיף את פרטיהם.',list);for(const p of data.providers){const card=document.createElement('article');card.className='service-card';text('small',p.category,card);text('h3',p.name,card);if(p.phone){const phone=text('a',p.phone,card);phone.href='tel:'+p.phone.replace(/[^+0-9]/g,'');phone.dir='ltr';phone.className='service-phone'}if(p.url){const link=text('a','פתיחת אתר ↗',card);link.href=p.url;link.target='_blank';link.rel='noopener noreferrer'}if(p.notes)text('p',p.notes,card);list.appendChild(card)}servicesLoaded=true}
+async function showServices(){const data=await api('/api/services');$('services-disclaimer').textContent=data.disclaimer;const list=$('services-list');list.replaceChildren();if(!data.providers.length)text('p','בעלי מקצוע ונותני שירותים יופיעו כאן לאחר שהוועד יוסיף את פרטיהם.',list);for(const p of data.providers){const card=document.createElement('article');card.className='service-card';text('small',p.category,card);text('h3',window.HaruvDesign.localizedName(p.name),card);if(p.phone){const phone=text('a',p.phone,card);phone.href='tel:'+p.phone.replace(/[^+0-9]/g,'');phone.dir='ltr';phone.className='service-phone'}if(p.url){const link=text('a','פתיחת אתר ↗',card);link.href=p.url;link.target='_blank';link.rel='noopener noreferrer'}if(p.notes)text('p',p.notes,card);list.appendChild(card)}servicesLoaded=true}
 async function showRegulations(){
  const host=$('regulations-text');host.textContent='טוען את התקנון…';
  try{
@@ -464,6 +531,7 @@ function openCalendar(){if(!$("calendar-frame").srcdoc)$("calendar-frame").srcdo
 // Refresh scoped resident content and sandboxed documents after a language change.
 window.addEventListener('haruv:languagechange',async()=>{
  const lang=window.HaruvI18n.language;
+ if(viewerContextLoaded)renderApartmentPicker();
  if(!$('portal').hidden)$('summary').src='/api/summary?lang='+lang;
  if($('calendar-frame').srcdoc){$('calendar-frame').srcdoc='';openCalendar();}
  if(!$('portal').hidden){try{await load();if(activePortalTab==='services')await showServices();if(activePortalTab==='regulations')await showRegulations();}catch(e){message(e.message,true);}}
