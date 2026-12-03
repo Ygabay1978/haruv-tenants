@@ -14,6 +14,7 @@ DASHBOARD_ORIGIN = 'https://haruv-building-private.spiffydog258.chatgpt.site'
 import storage
 import receipt_mail
 import notice_reads, notice_format
+import translation_store
 import tenant_summary, portal_rules, notice_mail, attachments, telemetry, directory_update, services, receipts
 
 def connect():
@@ -186,7 +187,10 @@ def resident_notices(c,address,apt):
 
 def app(env, start):
     status, headers = '200 OK', []
+    c=None
     def respond(body, code='200 OK', kind='application/json; charset=utf-8', extra=()):
+        if isinstance(body,dict) and env.get('PATH_INFO') in ('/api/apartments','/api/preview','/api/services','/api/regulations') and c is not None:
+            body=translation_store.scoped(c,body)
         raw = body if isinstance(body,bytes) else body.encode() if isinstance(body,str) else json.dumps(body,ensure_ascii=False).encode()
         cors=[('Access-Control-Allow-Origin',DASHBOARD_ORIGIN),('Vary','Origin'),('Access-Control-Allow-Methods','GET, POST, OPTIONS'),('Access-Control-Allow-Headers','Content-Type, Authorization')] if env.get('HTTP_ORIGIN')==DASHBOARD_ORIGIN else []
         start(code,[*cors,('Content-Type',kind),('Content-Length',str(len(raw))),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff'),('Referrer-Policy','no-referrer'),('X-Frame-Options','SAMEORIGIN'),('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"),*extra])
@@ -194,9 +198,10 @@ def app(env, start):
     path, method = env.get('PATH_INFO','/'), env.get('REQUEST_METHOD','GET')
     if method=='OPTIONS' and path.startswith('/api/'):
         return respond({}) if env.get('HTTP_ORIGIN')==DASHBOARD_ORIGIN else respond({'error':'מקור לא מורשה'},'403 Forbidden')
-    if method=='GET' and path in ('/notice-editor.js','/notice-rich.css','/i18n.js','/i18n-catalog.js','/i18n.css'):
+    if method=='GET' and path in ('/notice-editor.js','/notice-rich.css','/i18n.js','/i18n-catalog.js','/i18n.css','/language-admin.js'):
         mime='text/css' if path.endswith('.css') else 'application/javascript'
         return respond((ROOT/'static'/path[1:]).read_text(),kind=mime+'; charset=utf-8')
+    if method=='GET' and path=='/language-admin':return respond((ROOT/'static'/'language-admin.html').read_text(),kind='text/html; charset=utf-8')
     if method == 'GET' and path in ('/','/admin','/app.js','/admin.js','/style.css','/dashboard-connect','/dashboard-connect.js','/receipt-issue','/receipts.js'):
         name = {'/receipt-issue':'receipts.html','/receipts.js':'receipts.js','/':'index.html','/admin':'admin.html','/app.js':'app.js','/admin.js':'admin.js','/style.css':'style.css','/dashboard-connect':'dashboard-connect.html','/dashboard-connect.js':'dashboard-connect.js'}[path]
         kind = {'/receipt-issue':'text/html','/receipts.js':'application/javascript','/':'text/html','/admin':'text/html','/app.js':'application/javascript','/admin.js':'application/javascript','/style.css':'text/css','/dashboard-connect':'text/html','/dashboard-connect.js':'application/javascript'}[path]
@@ -243,7 +248,7 @@ def app(env, start):
         return respond({'error':'בקשה לא מורשית'},'403 Forbidden')
     try:
         n = int(env.get('CONTENT_LENGTH') or 0)
-        if n < 0 or n > (7500000 if path=='/api/admin/attachments/upload' else 250000 if path=='/api/admin/directory/import' else 100000 if path=='/api/admin/notices' else 20000): raise ValueError()
+        if n < 0 or n > (7500000 if path=='/api/admin/attachments/upload' else 1000000 if path=='/api/admin/translations' else 250000 if path=='/api/admin/directory/import' else 100000 if path=='/api/admin/notices' else 20000): raise ValueError()
         body = json.loads(env['wsgi.input'].read(n) or b'{}') if method=='POST' else {}
         if not isinstance(body,dict): raise ValueError()
     except (ValueError,TypeError): return respond({'error':'בקשה לא תקינה'},'400 Bad Request')
@@ -388,6 +393,9 @@ def app(env, start):
             return respond({'error':'פעולה לא מורשית'},'405 Method Not Allowed')
         if path.startswith('/api/admin/'):
             if not is_admin(c,p):return respond({'error':'גישה לוועד בלבד'},'403 Forbidden')
+            if path=='/api/admin/translations' and method=='POST':
+                try:return respond(translation_store.save(c,body))
+                except ValueError as error:return respond({'error':str(error)},'400 Bad Request')
             if path=='/api/admin/receipts/reference' and method=='POST':
                 try:return respond(receipts.amend_reference(c,body,p))
                 except ValueError as error:return respond({'error':str(error)},'400 Bad Request')

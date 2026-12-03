@@ -7,7 +7,7 @@
  const requested=document.documentElement.dataset.portalLanguage||new URLSearchParams(location.search).get('lang')||saved;
  let language=Object.hasOwn(LANGS,requested)?requested:'he';
  const index=()=>['en','ar','ru'].indexOf(language);
- const normalize=s=>String(s).replace(/\u00a0/g,' ').replace(/[\u200e\u200f]/g,'').replace(/\\"/g,'״').replace(/[ \t]+/g,' ').trim();
+ const normalize=s=>String(s).replace(/\u00a0/g,' ').replace(/[\u200e\u200f]/g,'').replace(/\\"/g,'״').replace(/["״]/g,'״').replace(/[ \t]+/g,' ').trim();
  let dictionary={},templates=[],observer,scheduled=false;
  const originals=new WeakMap(),attributes=new WeakMap();
  const protectedSelector='script,style,textarea,input,[contenteditable=true],[data-no-translate],.person-name,.person-contact,.access-names:not(.access-unavailable),.picker-owner-names,.picker-tenant-names:not(.picker-no-tenants),.service-card h3,.service-phone,.haruv-file-name,.receipt-number,.help-contact strong,.help-contact a,.permission-names';
@@ -75,7 +75,7 @@
   apply();syncFrames();
   if(changed&&notify)window.dispatchEvent(new CustomEvent('haruv:languagechange',{detail:{language:lang}}));
  }
- window.HaruvI18n={t,apply,setLanguage,get language(){return language},get locale(){return LANGS[language].locale},languages:LANGS};
+ window.HaruvI18n={t,apply,setLanguage,addTranslations(entries){if(!entries||typeof entries!=='object')return;for(const [source,values] of Object.entries(entries)){if(Array.isArray(values)&&values.length===3&&values.every(v=>typeof v==='string'))dictionary[normalize(source)]=values;}},clearPrivateTranslations(){prepare();},get language(){return language},get locale(){return LANGS[language].locale},languages:LANGS};
  document.documentElement.lang=language;document.documentElement.dir=LANGS[language].dir;
  window.addEventListener('message',event=>{if(event.source===window.parent&&window.parent!==window&&event.data?.type==='haruv-language')setLanguage(event.data.language,{persist:false});});
  window.addEventListener('storage',event=>{if(event.key===KEY&&event.newValue)setLanguage(event.newValue,{persist:false});});
