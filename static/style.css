@@ -241,3 +241,5 @@ body.login-mode .login-content #email-form button:hover,body.login-mode .login-c
 @media(max-width:900px){#portal .portal-navigation button{justify-content:center}#portal .portal-actions{justify-self:end}}
 @media(max-width:700px){body.login-mode .login-photo{min-height:0;aspect-ratio:4/5}.haruv-family-background{width:78%;height:360px;opacity:.46}}
 @media(max-width:540px){#portal .portal-hero{grid-template-columns:1fr;gap:10px}#portal .portal-actions{grid-column:1;grid-row:2;justify-self:start}#portal .portal-navigation button{flex-direction:column;gap:4px;font-size:13px}}
+.login-photo .login-photo-copy h1{text-wrap:balance}
+.login-photo .login-photo-copy p{color:#fff;font-weight:700;text-shadow:0 1px 7px #10180c,0 1px 2px #10180c}
