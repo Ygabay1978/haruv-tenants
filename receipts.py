@@ -32,7 +32,39 @@ def _notice_recipient(snapshot,payer):
     if sum(entry[1]==address for entry in contacts)!=1:return None
     return address,role
 
+def _resident_display_name(data, roles, viewer_email):
+    """Return an existing directory name only for the authenticated resident's role."""
+    if not viewer_email:
+        return None
+    matches = set()
+    for role, key in (('owner', 'ownerContacts'), ('tenant', 'tenantContacts')):
+        if role not in roles:
+            continue
+        contacts = data.get(key)
+        if not isinstance(contacts, list):
+            continue
+        for contact in contacts:
+            if not isinstance(contact, dict):
+                continue
+            address = str(contact.get('email') or '').strip().lower()
+            if address != viewer_email:
+                continue
+            first_name = ' '.join(str(contact.get('firstName') or '').split())
+            display_name = ' '.join(str(contact.get('name') or '').split())
+            if first_name:
+                matches.add((first_name, True))
+            elif display_name:
+                matches.add((display_name, False))
+    if len(matches) != 1:
+        return None
+    name, is_first_name = matches.pop()
+    return {'name': name, 'isFirstName': is_first_name}
+
+
 def add_to(c,apt,roles,data,viewer_email=None):
+    resident_name = _resident_display_name(data, roles, viewer_email)
+    if resident_name:
+        data['residentGreetingName'] = resident_name
     rows=c.execute('SELECT id,number,kind,payload,issued FROM receipts WHERE apt=? ORDER BY issued,number',(apt,)).fetchall()
     data['receiptFiles']=[]
     latest=rows[-1] if rows else None

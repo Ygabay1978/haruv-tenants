@@ -52,12 +52,15 @@
     'а б г д х в з х т й к х л м м н н с а п ф ц ц к р ш т'.split(' ')[i]
   ]]));
   // Existing curated translations take precedence over approximate phonetic spellings.
+  function orderedName(source) {
+    const parts = source.split(/\s+/);
+    if (parts.length === 2 && !givenNames.has(parts[0]) && givenNames.has(parts[1])) parts.reverse();
+    return parts.join(' ');
+  }
   function localizedName(source) {
     const raw = String(source || '').trim();
     const language = window.HaruvI18n.language;
-    const parts = raw.split(/\s+/);
-    if (parts.length === 2 && !givenNames.has(parts[0]) && givenNames.has(parts[1])) parts.reverse();
-    const ordered = parts.join(' ');
+    const ordered = orderedName(raw);
     if (language === 'he') return ordered;
     const i = ['en','ar','ru'].indexOf(language);
     const curated = window.HaruvI18n.t(raw);
@@ -99,18 +102,17 @@
 
   window.HaruvDesign = {
     localizedName, localizedNames,
-    setResident(apartments, verifiedEmail) {
+    setResident(apartments) {
       const names = new Set();
-      if (verifiedEmail) {
-        for (const {roles, data} of apartments) {
-          for (const [role, key] of [['owner', 'ownerContacts'], ['tenant', 'tenantContacts']]) {
-            if (!roles.includes(role)) continue;
-            for (const contact of data[key] || []) {
-              if (contact?.email?.trim().toLowerCase() !== verifiedEmail) continue;
-              const full = contact.name?.trim();
-              if (full && /\p{L}/u.test(full)) names.add(full);
-            }
-          }
+      for (const {data} of apartments) {
+        const record = data.residentGreetingName;
+        if (!record || typeof record.name !== 'string') continue;
+        const name = record.name.trim();
+        if (!name) continue;
+        if (record.isFirstName) {
+          names.add(name);
+        } else if (!/[&/,]|\s(?:and|ו[א-ת]{2,})\s/i.test(name)) {
+          names.add(orderedName(name).split(/\s+/)[0]);
         }
       }
       residentName = names.size === 1 ? names.values().next().value : null;
@@ -180,20 +182,11 @@
 })();
 
 const $=id=>document.getElementById(id);let address='',previewSelection=null,viewerContextLoaded=false,viewerApartments=[];
-const residentSessionKey='haruv.verified-resident';
 const accountChangeKey='haruv.account-change';
-let verifiedAddress='';
-try{verifiedAddress=sessionStorage.getItem(residentSessionKey)||'';}catch{}
-function rememberResident(email){
-  verifiedAddress=email.trim().toLowerCase();
-  try{
-    if(verifiedAddress)sessionStorage.setItem(residentSessionKey,verifiedAddress);
-    else sessionStorage.removeItem(residentSessionKey);
-  }catch{}
-}
 function notifyAccountChange(){try{localStorage.setItem(accountChangeKey,crypto.randomUUID());}catch{}}
+try{sessionStorage.removeItem('haruv.verified-resident');}catch{}
 window.addEventListener('storage',event=>{
-  if(event.key===accountChangeKey){rememberResident('');window.HaruvDesign.clear();}
+  if(event.key===accountChangeKey){window.HaruvDesign.clear();}
 });
 const money=x=>new Intl.NumberFormat(window.HaruvI18n?.locale||'he-IL',{style:'currency',currency:'ILS',minimumFractionDigits:2,maximumFractionDigits:2}).format(x||0);
 async function api(path,body){const r=await fetch(path+(path.includes('?')?'&':'?')+'lang='+(window.HaruvI18n?.language||'he'),{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data=await r.json();if(r.ok&&data._translations)window.HaruvI18n?.addTranslations(data._translations);if(!r.ok){const error=new Error(data.error||'אירעה שגיאה');error.status=r.status;throw error}return data}
@@ -205,7 +198,7 @@ const usageObserver=new IntersectionObserver(entries=>{for(const entry of entrie
 for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,()=>lastInteraction=Date.now(),{passive:true});
 setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastInteraction<5*60000)trackUsage('active')},60000);
 function observeUsage(el,page,apt){el.dataset.usagePage=page;if(apt!==null&&apt!==undefined)el.dataset.usageApt=apt;usageObserver.observe(el)}
-function clear(){rememberResident('');window.HaruvDesign.clear();window.HaruvI18n?.clearPrivateTranslations();noticeViewObserver.disconnect();for(const timer of noticeViewTimers.values())clearTimeout(timer);noticeViewTimers.clear();noticeViewDone.clear();usageObserver.disconnect();usageSeen.clear();servicesLoaded=false;activePortalTab='apartment';for(const key of ['apartment','building','services','calendar','regulations']){if(!$(key+'-pane'))continue;$(key+'-pane').hidden=key!=='apartment';document.querySelector('[data-portal-tab="'+key+'"]').setAttribute('aria-selected',String(key==='apartment'))}usageApt=null;usagePreview=false;previewSelection=null;viewerContextLoaded=false;viewerApartments=[];closeApartmentPicker();$('viewer-apt').replaceChildren();$('viewer-apt-options')?.replaceChildren();syncApartmentPicker();$('viewer-controls').hidden=true;document.body.classList.add('login-mode');if($('access-dialog').open)$('access-dialog').close();$('access-detail').replaceChildren(); $('portal').hidden=true;$('help-contacts').replaceChildren();$('summary').removeAttribute('src');$('apartments').replaceChildren();renderCollectionWarnings([]);$('services-list').replaceChildren();$('services-disclaimer').textContent='';$('login').hidden=false;$('code').value=''; }
+function clear(){window.HaruvDesign.clear();window.HaruvI18n?.clearPrivateTranslations();noticeViewObserver.disconnect();for(const timer of noticeViewTimers.values())clearTimeout(timer);noticeViewTimers.clear();noticeViewDone.clear();usageObserver.disconnect();usageSeen.clear();servicesLoaded=false;activePortalTab='apartment';for(const key of ['apartment','building','services','calendar','regulations']){if(!$(key+'-pane'))continue;$(key+'-pane').hidden=key!=='apartment';document.querySelector('[data-portal-tab="'+key+'"]').setAttribute('aria-selected',String(key==='apartment'))}usageApt=null;usagePreview=false;previewSelection=null;viewerContextLoaded=false;viewerApartments=[];closeApartmentPicker();$('viewer-apt').replaceChildren();$('viewer-apt-options')?.replaceChildren();syncApartmentPicker();$('viewer-controls').hidden=true;document.body.classList.add('login-mode');if($('access-dialog').open)$('access-dialog').close();$('access-detail').replaceChildren(); $('portal').hidden=true;$('help-contacts').replaceChildren();$('summary').removeAttribute('src');$('apartments').replaceChildren();renderCollectionWarnings([]);$('services-list').replaceChildren();$('services-disclaimer').textContent='';$('login').hidden=false;$('code').value=''; }
 function people(data,box){
   if(!Array.isArray(data.owners)&&!Array.isArray(data.tenants)) return;
   const group=document.createElement('div');group.className='people';
@@ -441,7 +434,7 @@ function updateViewerRoles(){
 }
 async function load(){
   const result=previewSelection?await api('/api/preview',previewSelection):await api('/api/apartments');if(/^[a-f0-9]{32}$/.test(new URLSearchParams(location.search).get('dashboard')||'')){location.replace('/dashboard-connect?state='+new URLSearchParams(location.search).get('dashboard'));return}if(new URLSearchParams(location.search).get('admin')==='1'){const apt=new URLSearchParams(location.search).get('apt');location.replace('/admin'+(/^[0-9]{1,3}$/.test(apt||'')?'?apt='+apt:'')+(['note','message'].includes(new URLSearchParams(location.search).get('kind'))?(/^[0-9]{1,3}$/.test(apt||'')?'&':'?')+'kind='+new URLSearchParams(location.search).get('kind'):''));return}$('apartments').replaceChildren();
-  if(!result.preview)window.HaruvDesign.setResident(result.apartments,verifiedAddress);
+  if(!result.preview)window.HaruvDesign.setResident(result.apartments);
   usagePreview=!!result.preview;usageApt=usagePreview?null:result.apartments[0]?.apt??null;usageObserver.disconnect();
   help(result.apartments[0]?.data.support||[]);
   $('viewer-controls').hidden=!result.canPreview;
@@ -500,7 +493,7 @@ async function selectApartment(){
 $('viewer-form').onsubmit=e=>e.preventDefault();$('viewer-apt').onchange=selectApartment;$('viewer-role').onchange=selectApartment;
 window.addEventListener('message',event=>{if(event.source!==$('summary').contentWindow||event.data?.type!=='haruv-summary-height')return;const height=Number(event.data.height);if(Number.isFinite(height)&&height>=300&&height<=6000)$('summary').style.height=height+'px'});
 $('email-form').onsubmit=e=>{e.preventDefault();busy(e.target,async()=>{address=$('email').value;const r=await api('/api/send-code',{email:address});message(r.message);$('email-form').hidden=true;$('code-form').hidden=false;$('code').focus()})};
-$('code-form').onsubmit=e=>{e.preventDefault();busy(e.target,async()=>{await api('/api/verify-code',{email:address,code:$('code').value});notifyAccountChange();rememberResident(address);await load()})};
+$('code-form').onsubmit=e=>{e.preventDefault();busy(e.target,async()=>{await api('/api/verify-code',{email:address,code:$('code').value});notifyAccountChange();await load()})};
 $('back').onclick=()=>{$('code-form').hidden=true;$('email-form').hidden=false;$('code').value='';message('')};
 $('logout').onclick=async()=>{try{await api('/api/logout',{})}finally{notifyAccountChange();clear();$('back').click()}};
 api('/api/support').then(r=>help(r.contacts)).catch(()=>{});
