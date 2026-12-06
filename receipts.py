@@ -83,6 +83,25 @@ def add_to(c,apt,roles,data,viewer_email=None):
         data['receiptFiles'].append(file)
     return data
 
+def record_dues_payment(snapshot, months, amount, paid_date, method, reference, balance):
+    """Record one explicitly requested management payment without replacing apartment identity."""
+    if len(months)!=1:raise ValueError('עדכון כרטסת זמין לחודש יחיד בלבד')
+    try:
+        remaining=Decimal(str(balance))
+        if not remaining.is_finite() or remaining<0 or remaining>1000000 or remaining!=remaining.quantize(Decimal('.01')):raise ValueError()
+    except (InvalidOperation,ValueError,TypeError):raise ValueError('יש להזין יתרה עדכנית מהקובץ')
+    values=snapshot.get('monthlyPayments')
+    if not isinstance(values,list) or len(values)!=12:raise ValueError('כרטסת התשלומים אינה תקינה')
+    month=months[0];previous=Decimal(str(values[month-1] or 0))
+    # A repeated request may reuse the recorded amount but must never add it twice.
+    if previous not in (Decimal(0),amount):raise ValueError('בחודש כבר נרשם סכום אחר. יש לבדוק לפני עדכון')
+    result=dict(snapshot,monthlyPayments=list(values),paymentNotes=dict(snapshot.get('paymentNotes') or {}))
+    result['monthlyPayments'][month-1]=float(amount)
+    result['paid']=float(Decimal(str(snapshot.get('paid',0)))+amount-previous)
+    result['due']=float(remaining)
+    result['paymentNotes'][str(month)]=paid_date.strftime('%d.%m.%Y')+' · '+method+(' · אסמכתא '+reference if reference else '')
+    return result
+
 def issue(c,body,issuer):
     apt=body.get('apt');year=body.get('year');months=body.get('months');kind=body.get('kind','dues')
     if type(apt) is not int or type(year) is not int or kind not in ('dues','ev'):raise ValueError('פרטי קבלה לא תקינים')
@@ -102,6 +121,11 @@ def issue(c,body,issuer):
         if not row:raise ValueError('הדירה אינה קיימת')
         snapshot=json.loads(row['payload'])
         if year!=int(snapshot.get('year',2026)):raise ValueError('שנת הקבלה אינה תואמת לכרטסת')
+        before_payment=None
+        if body.get('recordPayment') is True:
+            if kind!='dues':raise ValueError('עדכון הכרטסת זמין לדמי ניהול בלבד')
+            before_payment=row['payload']
+            snapshot=record_dues_payment(snapshot,months,amount,paid_date,method,reference,body.get('remainingBalance'))
         if kind=='ev':
             ev=snapshot.get('electricVehicle') or {}
             values=ev.get('months',[]);unpaid=ev.get('monthUnpaid',[])
@@ -125,6 +149,9 @@ def issue(c,body,issuer):
         payload={'apt':apt,'year':year,'months':months,'kind':kind,'number':number,'amount':float(amount),'payer':payer,'date':paid_date.strftime('%d.%m.%Y'),'paymentDate':paid_date.isoformat(),'method':method,'reference':('אסמכתא: '+reference) if reference else 'ללא אסמכתא בנקאית','issueDate':datetime.now(ZoneInfo('Asia/Jerusalem')).strftime('%d.%m.%Y'),'description':('ועד בית' if kind=='dues' else 'טעינת רכב חשמלי')+' - '+period+' '+str(year),'note':paid_date.strftime('%d.%m.%Y')+' · '+method+(' · '+period if len(months)>1 else ''),'snapshot':snapshot,'issuer':issuer}
         pdf=receipt_docs.render(payload)
         ident=secrets.token_hex(16)
+        if before_payment is not None:
+            payload['paymentUpdateBefore']=json.loads(before_payment)
+            c.execute('UPDATE apartments SET payload=? WHERE apt=?',(json.dumps(snapshot,ensure_ascii=False),apt))
         c.execute('INSERT INTO receipts(id,number,apt,kind,source_key,payload,pdf,sha256,issued) VALUES(?,?,?,?,?,?,?,?,?)',(ident,number,apt,kind,source_key,json.dumps(payload,ensure_ascii=False),base64.b64encode(pdf).decode(),hashlib.sha256(pdf).hexdigest(),stamp))
         return {'id':ident,'number':number,'created':True}
 
