@@ -12,6 +12,7 @@ DB = os.environ.get('PORTAL_DB', '/data/portal.sqlite3')
 ORIGIN = os.environ.get('PORTAL_ORIGIN', '')
 DASHBOARD_ORIGIN = 'https://haruv-building-private.spiffydog258.chatgpt.site'
 import storage
+import finance_sync
 import receipt_mail
 import notice_reads, notice_format
 import translation_store
@@ -242,6 +243,9 @@ def app(env, start):
             return respond({'database':'unavailable','data_ready':False,'email_configured':False,'version':'residence-v4'}, '503 Service Unavailable')
         finally:
             if db: db.close()
+    if method=='GET' and path in ('/finance-import','/finance-import.js'):
+        filename='finance-import.html' if path=='/finance-import' else 'finance-import.js'
+        return respond((ROOT/'static'/filename).read_text(),kind=('text/html' if path=='/finance-import' else 'application/javascript')+'; charset=utf-8')
     if not path.startswith('/api/'): return respond({'error':'לא נמצא'},'404 Not Found')
     if method not in ('GET','POST'): return respond({'error':'פעולה לא מורשית'},'405 Method Not Allowed')
     if method == 'POST' and (not ORIGIN or not (env.get('HTTP_ORIGIN')==ORIGIN or (env.get('HTTP_ORIGIN')==DASHBOARD_ORIGIN and path.startswith('/api/admin/')))):
@@ -393,6 +397,10 @@ def app(env, start):
             return respond({'error':'פעולה לא מורשית'},'405 Method Not Allowed')
         if path.startswith('/api/admin/'):
             if not is_admin(c,p):return respond({'error':'גישה לוועד בלבד'},'403 Forbidden')
+            if path=='/api/admin/finance/import' and method=='POST':
+                if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל לצורך סנכרון כספי'},'403 Forbidden')
+                try:return respond(finance_sync.apply(c,body,p))
+                except ValueError as e:return respond({'error':str(e)},'400 Bad Request')
             if path=='/api/admin/translations' and method=='POST':
                 try:return respond(translation_store.save(c,body))
                 except ValueError as error:return respond({'error':str(error)},'400 Bad Request')
@@ -541,4 +549,5 @@ def app(env, start):
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
 

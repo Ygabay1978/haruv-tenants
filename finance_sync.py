@@ -1,0 +1,86 @@
+"""Admin-only, reviewed financial summary and balance corrections.
+
+This operation never issues receipts, sends mail, changes contacts or records payments.
+"""
+import hashlib,json,math,re,time
+from decimal import Decimal,InvalidOperation
+
+SUMMARY_KEYS=('fixedCosts','fixedCostsTotal','annualIncome','currentMonthlyIncome','totalPaid','totalDue','collectionPct','totalExpenses','variableExpensesTotal','months','monthlyIncome','monthlyExpenses')
+
+def money(value):
+    if type(value) not in (int,float) or not math.isfinite(value):raise ValueError('סכום לא תקין')
+    try:
+        n=Decimal(str(value))
+        if abs(n)>Decimal('100000000') or n!=n.quantize(Decimal('.01')):raise ValueError('סכום לא תקין')
+    except InvalidOperation:raise ValueError('סכום לא תקין')
+    return float(n)
+
+def normalize(body):
+    if not isinstance(body,dict) or set(body)-{'sourceVersion','summary','balances','preview','expectedRevision'}:raise ValueError('שדות לא מורשים')
+    version=body.get('sourceVersion','')
+    if not isinstance(version,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z',version):raise ValueError('יש לציין גרסת מקור')
+    s=body.get('summary')
+    if not isinstance(s,dict) or set(s)!=set(SUMMARY_KEYS):raise ValueError('סיכום כספי לא תקין')
+    result={}
+    for key in SUMMARY_KEYS:
+        if key in ('fixedCosts','months','monthlyIncome','monthlyExpenses','collectionPct'):continue
+        result[key]=money(s[key])
+        if result[key]<0:raise ValueError('סכום הסיכום חייב להיות חיובי או אפס')
+    if type(s['collectionPct']) not in (int,float) or not math.isfinite(s['collectionPct']) or not 0<=s['collectionPct']<=2:raise ValueError('אחוז גבייה לא תקין')
+    result['collectionPct']=s['collectionPct']
+    for key in ('monthlyIncome','monthlyExpenses'):
+        if not isinstance(s[key],list) or len(s[key])!=12:raise ValueError('נדרשים שנים עשר חודשים')
+        result[key]=[money(v) for v in s[key]]
+        if any(v<0 for v in result[key]):raise ValueError('סכום חודשי לא תקין')
+    if not isinstance(s['months'],list) or len(s['months'])!=12 or any(not isinstance(v,str) or not 1<=len(v)<=30 for v in s['months']):raise ValueError('שמות חודשים לא תקינים')
+    result['months']=s['months']
+    if not isinstance(s['fixedCosts'],list) or len(s['fixedCosts'])>100:raise ValueError('הוצאות קבועות לא תקינות')
+    result['fixedCosts']=[]
+    for row in s['fixedCosts']:
+        if not isinstance(row,dict) or set(row)!={'name','amount'} or not isinstance(row['name'],str) or not 1<=len(row['name'])<=200:raise ValueError('פריט הוצאה לא תקין')
+        amount=money(row['amount'])
+        if amount<0:raise ValueError('פריט הוצאה לא תקין')
+        result['fixedCosts'].append({'name':row['name'],'amount':amount})
+    balances=body.get('balances',[])
+    if not isinstance(balances,list) or len(balances)>100:raise ValueError('יתרות לא תקינות')
+    seen=set();updates=[]
+    for row in balances:
+        if not isinstance(row,dict) or set(row)!={'apt','expectedPaid','due'} or type(row['apt']) is not int or not 1<=row['apt']<=999 or row['apt'] in seen:raise ValueError('דירה לא תקינה או כפולה')
+        seen.add(row['apt']);paid=money(row['expectedPaid']);due=money(row['due'])
+        if min(paid,due)<0:raise ValueError('יתרה לא תקינה')
+        updates.append({'apt':row['apt'],'expectedPaid':paid,'due':due})
+    updates.sort(key=lambda r:r['apt'])
+    return {'sourceVersion':version,'summary':result,'balances':updates}
+
+def encoded(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'))
+def apply(c,body,actor):
+    data=normalize(body);ident=hashlib.sha256(encoded(data).encode()).hexdigest()
+    preview=body.get('preview') is True
+    with c.transaction(lock='finance-sync'):
+        old=c.execute('SELECT id FROM finance_imports WHERE id=?',(ident,)).fetchone()
+        if old:return {'ok':True,'unchanged':True,'id':ident}
+        latest=c.execute('SELECT source_version FROM finance_imports ORDER BY source_version DESC LIMIT 1').fetchone()
+        if latest and data['sourceVersion']<latest['source_version']:raise ValueError('גרסת המקור ישנה מהגרסה שכבר סונכרנה')
+        suffix=' FOR UPDATE' if c.postgres else ''
+        summary=c.execute('SELECT html FROM summary WHERE id=1'+suffix).fetchone()
+        previous_summary=summary['html'] if summary else None
+        rows=[];changes=[]
+        for update in data['balances']:
+            row=c.execute('SELECT payload FROM apartments WHERE apt=?'+suffix,(update['apt'],)).fetchone()
+            if not row:raise ValueError('דירה אינה קיימת: '+str(update['apt']))
+            payload=json.loads(row['payload'])
+            if money(payload.get('paid'))!=update['expectedPaid']:raise ValueError('סך התשלום השתנה בדירה '+str(update['apt'])+'; יש לבדוק לפני הסנכרון')
+            rows.append({'apt':update['apt'],'payload':row['payload']})
+            changes.append({'apt':update['apt'],'before':payload.get('due'),'after':update['due']})
+        revision=hashlib.sha256(encoded({'summary':previous_summary,'apartments':rows}).encode()).hexdigest()
+        report={'ok':True,'revision':revision,'sourceVersion':data['sourceVersion'],'changes':changes,'totalExpenses':data['summary']['totalExpenses'],'totalPaid':data['summary']['totalPaid'],'fixedCostsTotal':data['summary']['fixedCostsTotal']}
+        if preview:return report
+        if body.get('expectedRevision')!=revision:raise ValueError('הנתונים השתנו או שלא בוצעה תצוגה מקדימה; יש לבדוק שוב')
+        html='<script id="embedded-summary" type="application/json">'+encoded(data['summary']).replace('<','\\u003c')+'</script>'
+        c.execute('INSERT INTO summary(id,html) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET html=excluded.html',(html,))
+        for row,update in zip(rows,data['balances']):
+            payload=json.loads(row['payload']);payload['due']=update['due']
+            c.execute('UPDATE apartments SET payload=? WHERE apt=?',(encoded(payload),row['apt']))
+        audit={'before':{'summary':previous_summary,'apartments':rows},'after':data}
+        c.execute('INSERT INTO finance_imports(id,source_version,actor,at,payload) VALUES(?,?,?,?,?)',(ident,data['sourceVersion'],actor,int(time.time()),encoded(audit)))
+        return dict(report,id=ident,saved=True)
