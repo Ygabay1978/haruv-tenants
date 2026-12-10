@@ -102,6 +102,34 @@ def record_dues_payment(snapshot, months, amount, paid_date, method, reference, 
     result['paymentNotes'][str(month)]=paid_date.strftime('%d.%m.%Y')+' · '+method+(' · אסמכתא '+reference if reference else '')
     return result
 
+def record_ev_payment(snapshot, months, amount, paid_date, method, reference):
+    """Mark documented charging charges paid without changing usage or management dues."""
+    ev=snapshot.get('electricVehicle')
+    if not isinstance(ev,dict) or ev.get('active') is False:raise ValueError('לא קיימת כרטסת טעינה פעילה')
+    values=ev.get('months');unpaid=ev.get('monthUnpaid')
+    if not isinstance(values,list) or len(values)!=12 or not isinstance(unpaid,list) or len(unpaid)!=12:raise ValueError('כרטסת הטעינה אינה תקינה')
+    total=Decimal(0)
+    for m in months:
+        value=values[m-1]
+        if type(value) not in (int,float):raise ValueError('לחודש שנבחר לא קיים חיוב טעינה')
+        charge=Decimal(str(value))
+        if not charge.is_finite() or charge<=0:raise ValueError('חיוב טעינה לא תקין')
+        total+=charge
+    if total.quantize(Decimal('.01'))!=amount:raise ValueError('סכום הקבלה אינו תואם לחיובי הטעינה')
+    updated=dict(ev,monthUnpaid=list(unpaid))
+    statuses=ev.get('monthPaymentStatus')
+    if isinstance(statuses,list) and len(statuses)==12:updated['monthPaymentStatus']=list(statuses)
+    note=paid_date.strftime('%d.%m.%Y')+' · '+method+(' · אסמכתא '+reference if reference else '')
+    notes=ev.get('monthNotes')
+    if isinstance(notes,list) and len(notes)==12:updated['monthNotes']=list(notes)
+    for m in months:
+        updated['monthUnpaid'][m-1]=False
+        if 'monthPaymentStatus' in updated and isinstance(statuses,list) and len(statuses)==12:updated['monthPaymentStatus'][m-1]='paid'
+        if isinstance(notes,list) and len(notes)==12:
+            previous=str(notes[m-1] or '')
+            updated['monthNotes'][m-1]=previous if note in previous else (previous+'\n'+note).strip()
+    return dict(snapshot,electricVehicle=updated)
+
 def issue(c,body,issuer):
     apt=body.get('apt');year=body.get('year');months=body.get('months');kind=body.get('kind','dues')
     if type(apt) is not int or type(year) is not int or kind not in ('dues','ev'):raise ValueError('פרטי קבלה לא תקינים')
@@ -123,9 +151,9 @@ def issue(c,body,issuer):
         if year!=int(snapshot.get('year',2026)):raise ValueError('שנת הקבלה אינה תואמת לכרטסת')
         before_payment=None
         if body.get('recordPayment') is True:
-            if kind!='dues':raise ValueError('עדכון הכרטסת זמין לדמי ניהול בלבד')
             before_payment=row['payload']
-            snapshot=record_dues_payment(snapshot,months,amount,paid_date,method,reference,body.get('remainingBalance'))
+            if kind=='dues':snapshot=record_dues_payment(snapshot,months,amount,paid_date,method,reference,body.get('remainingBalance'))
+            else:snapshot=record_ev_payment(snapshot,months,amount,paid_date,method,reference)
         if kind=='ev':
             ev=snapshot.get('electricVehicle') or {}
             values=ev.get('months',[]);unpaid=ev.get('monthUnpaid',[])
@@ -176,3 +204,4 @@ def amend_reference(c,body,actor):
         c.execute('INSERT INTO receipt_revisions VALUES(?,?,?,?,?,?,?,?,?)',(secrets.token_hex(16),ident,row['source_key'],row['payload'],row['pdf'],row['sha256'],int(time.time()),actor,new_reference))
         c.execute('UPDATE receipts SET source_key=?,payload=?,pdf=?,sha256=? WHERE id=?',(source_key,json.dumps(payload,ensure_ascii=False),base64.b64encode(pdf).decode(),hashlib.sha256(pdf).hexdigest(),ident))
         return {'id':ident,'number':row['number'],'updated':True,'reference':new_reference}
+
