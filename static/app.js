@@ -205,7 +205,7 @@ try{sessionStorage.removeItem('haruv.verified-resident');}catch{}
 window.addEventListener('storage',event=>{
   if(event.key===accountChangeKey){window.HaruvDesign.clear();}
 });
-const money=x=>new Intl.NumberFormat(window.HaruvI18n?.locale||'he-IL',{style:'currency',currency:'ILS',minimumFractionDigits:2,maximumFractionDigits:2}).format(x||0);
+const money=x=>new Intl.NumberFormat(window.HaruvI18n?.locale||'he-IL',{style:'currency',currency:'ILS',minimumFractionDigits:0,maximumFractionDigits:0}).format(x||0);
 async function api(path,body){const r=await fetch(path+(path.includes('?')?'&':'?')+'lang='+(window.HaruvI18n?.language||'he'),{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data=await r.json();if(r.ok&&data._translations)window.HaruvI18n?.addTranslations(data._translations);if(!r.ok){const error=new Error(data.error||'אירעה שגיאה');error.status=r.status;throw error}return data}
 function message(text,error=false){$('message').textContent=text;$('message').className=error?'error':''}
 function text(tag,value,parent){const e=document.createElement(tag);e.textContent=value;parent.appendChild(e);return e}

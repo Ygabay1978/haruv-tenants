@@ -84,23 +84,31 @@ def add_to(c,apt,roles,data,viewer_email=None):
     return data
 
 def record_dues_payment(snapshot, months, amount, paid_date, method, reference, balance):
-    """Record one explicitly requested management payment without replacing apartment identity."""
-    if len(months)!=1:raise ValueError('עדכון כרטסת זמין לחודש יחיד בלבד')
+    """Allocate a documented payment across equal monthly fees, keeping one transfer note."""
     try:
         remaining=Decimal(str(balance))
         if not remaining.is_finite() or remaining<0 or remaining>1000000 or remaining!=remaining.quantize(Decimal('.01')):raise ValueError()
     except (InvalidOperation,ValueError,TypeError):raise ValueError('יש להזין יתרה עדכנית מהקובץ')
     values=snapshot.get('monthlyPayments')
     if not isinstance(values,list) or len(values)!=12:raise ValueError('כרטסת התשלומים אינה תקינה')
-    month=months[0];previous=Decimal(str(values[month-1] or 0))
-    # A repeated request may reuse the recorded amount but must never add it twice.
-    if previous not in (Decimal(0),amount):raise ValueError('בחודש כבר נרשם סכום אחר. יש לבדוק לפני עדכון')
+    share=amount/len(months)
+    if share!=share.quantize(Decimal('.01')):raise ValueError('יש לבדוק את חלוקת התשלום בין החודשים')
+    if len(months)>1:
+        from decimal import ROUND_HALF_UP
+        expected=Decimal(str(snapshot.get('monthly',0))).quantize(Decimal('1'),rounding=ROUND_HALF_UP)
+        if share!=expected:raise ValueError('סכום התשלום אינו תואם לתעריף החודשי; יש לבדוק את החלוקה')
     result=dict(snapshot,monthlyPayments=list(values),paymentNotes=dict(snapshot.get('paymentNotes') or {}))
-    result['monthlyPayments'][month-1]=float(amount)
-    result['paid']=float(Decimal(str(snapshot.get('paid',0)))+amount-previous)
+    for month in months:
+        previous=Decimal(str(values[month-1] or 0))
+        if previous not in (Decimal(0),share):raise ValueError('בחודש כבר נרשם סכום אחר. יש לבדוק לפני עדכון')
+        result['monthlyPayments'][month-1]=float(share)
+    result['paid']=float(sum((Decimal(str(v or 0)) for v in result['monthlyPayments']),Decimal(0)))
     result['due']=float(remaining)
-    result['paymentNotes'][str(month)]=paid_date.strftime('%d.%m.%Y')+' · '+method+(' · אסמכתא '+reference if reference else '')
+    note=paid_date.strftime('%d.%m.%Y')+' · '+method+(' · אסמכתא '+reference if reference else '')
+    if len(months)>1:note+=' · עבור '+', '.join(receipt_docs.months[m-1] for m in months)+' '+str(snapshot.get('year',2026))
+    result['paymentNotes'][str(max(months))]=note
     return result
+
 
 def record_ev_payment(snapshot, months, amount, paid_date, method, reference):
     """Mark documented charging charges paid without changing usage or management dues."""
@@ -204,4 +212,5 @@ def amend_reference(c,body,actor):
         c.execute('INSERT INTO receipt_revisions VALUES(?,?,?,?,?,?,?,?,?)',(secrets.token_hex(16),ident,row['source_key'],row['payload'],row['pdf'],row['sha256'],int(time.time()),actor,new_reference))
         c.execute('UPDATE receipts SET source_key=?,payload=?,pdf=?,sha256=? WHERE id=?',(source_key,json.dumps(payload,ensure_ascii=False),base64.b64encode(pdf).decode(),hashlib.sha256(pdf).hexdigest(),ident))
         return {'id':ident,'number':row['number'],'updated':True,'reference':new_reference}
+
 

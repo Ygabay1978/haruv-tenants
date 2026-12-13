@@ -1,5 +1,6 @@
 """Immutable receipt PDF rendering from the stored issue-time snapshot."""
 from io import BytesIO
+from decimal import Decimal,ROUND_HALF_UP
 from pathlib import Path
 import re
 import base64
@@ -18,6 +19,8 @@ ink='#37271F';oak='#886342';line='#DDD1BF';muted='#756B60';green='#315F4C';cream
 months=['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר']
 short=['ינו׳','פבר׳','מרץ','אפר׳','מאי','יוני','יולי','אוג׳','ספט׳','אוק׳','נוב׳','דצמ׳']
 _preview_lock=threading.Lock()
+
+def rounded_money(value):return format(Decimal(str(value)).quantize(Decimal('1'),rounding=ROUND_HALF_UP),',.0f')
 
 def preview_html(raw,number,url):
  """Display the issued PDF as page images, independent of browser PDF settings."""
@@ -97,9 +100,9 @@ def render(e):
  rect(36,471,W-72,60,fill='#F0E7D8',r=6)
  description=e['description']
  txt(description,W-50,509,10,bold=True);txt(e['reference'] or 'ללא אסמכתא בנקאית',W-50,489,8,muted)
- txt(f'{e["amount"]:,.2f} ש״ח',53,493,23,bold=True,align='left')
+ txt(f'{rounded_money(e["amount"])} ש״ח',53,493,23,bold=True,align='left')
  txt('פירוט התשלומים בשנת '+str(e['year']),W-36,448,13,bold=True)
- txt(f'ועד בית שנרשם כשולם השנה: {d["paid"]:,.2f} ש״ח',36,449,8,muted,align='left')
+ txt(f'ועד בית שנרשם כשולם השנה: {rounded_money(d["paid"])} ש״ח',36,449,8,muted,align='left')
  rect(36,415,W-72,22,fill='#E9DFD0',r=2)
  cols=[506,377,245,111] if ev else [475,300,110]
  heads=['חודש','ועד בית | ש״ח','טעינה | ש״ח','קוט״ש'] if ev else ['חודש','ועד בית | ש״ח','תאריך תשלום']
@@ -108,10 +111,10 @@ def render(e):
  for i in range(12):
   y=400-i*14
   if i%2==0:rect(36,y-4,W-72,14,fill='#FAF6EF',r=0)
-  txt(months[i],cols[0],y,8,bold=True,align='center');v=d['monthlyPayments'][i];num(f'{v:,.2f}',cols[1],y,8,green if v else '#B7312D',align='center')
+  txt(months[i],cols[0],y,8,bold=True,align='center');v=d['monthlyPayments'][i];num(rounded_money(v),cols[1],y,8,green if v else '#B7312D',align='center')
   if ev:
    val=ev['months'][i];note=ev['monthNotes'][i] or '';m=re.match(r'\s*([\d.]+)',note);kw=float(m[1]) if m else None;kwh.append(kw)
-   num(f'{val:.2f}' if val is not None else '-',cols[2],y,8,green if val is not None and not ev['monthUnpaid'][i] else muted,align='center');num(f'{kw:g}' if kw is not None else '-',cols[3],y,8,align='center')
+   num(rounded_money(val) if val is not None else '-',cols[2],y,8,green if val is not None and not ev['monthUnpaid'][i] else muted,align='center');num(f'{kw:g}' if kw is not None else '-',cols[3],y,8,align='center')
   else:
    note=e['date'] if i+1 in e['months'] else '-';txt(note,cols[2],y,7,muted,align='center')
  if ev:
@@ -127,3 +130,4 @@ def render(e):
   txt('סכומי החודשים משקפים את הרישום בכרטסת; סכום התקבול מוצג בראש המסמך.',W/2,136,7.5,muted,align='center')
  rule(25);txt('הופק ב-'+e['issueDate']+' · ועד הבית חרוב · שתולים 57 תל אביב',W/2,13,7,muted,align='center');c.save()
  return stream.getvalue()
+
