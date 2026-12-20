@@ -284,3 +284,7 @@ html[lang] #portal .portal-welcome #resident-greeting{
   color:#e0ebef;
   font:italic var(--haruv-greeting-weight) clamp(17px,2vw,22px)/1.2 var(--haruv-greeting-font);
 }
+
+/* Cleared annual balances use a positive status in every language. */
+#portal .metric-due.metric-settled{background:#edf7ef;border-color:#b8d8c0}
+#portal .metric-due.metric-settled strong{color:#20633c}
