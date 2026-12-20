@@ -471,7 +471,7 @@ async function load(){
     const ev=a.data.electricVehicle?.active===false?null:a.data.electricVehicle;
     const metrics=document.createElement('div');metrics.className=ev?'metrics metrics-with-ev':'metrics';
     for(const [label,key] of [['תשלום חודשי','monthly'],['שולם השנה','paid'],['יתרה שנתית לתשלום','due']]){
-      const m=document.createElement('div');m.className='metric metric-'+key;text('span',label,m);
+      const m=document.createElement('div');m.className='metric metric-'+key;if(key==='due'&&Number.isFinite(a.data[key])&&a.data[key]===0&&!(a.data.solarRepairDue>0))m.classList.add('metric-settled');text('span',label,m);
       if(key==='due'&&a.data.solarRepairDue>0){
         const balance=document.createElement('div');text('strong',money(a.data[key]),balance);
         text('small','כולל '+a.data.solarRepairDue.toLocaleString(window.HaruvI18n?.locale||'he-IL')+' ש״ח בגין מערכת סולארית',balance).className='balance-note';m.appendChild(balance);
