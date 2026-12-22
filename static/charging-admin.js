@@ -25,11 +25,11 @@ function updateRoles(){
   const fieldset=put('fieldset','',box);
   put('legend','חותם '+(i+1)+' · '+roles[role],fieldset);
   const fields=role==='installer'?[['name','שם מלא','text'],['email','דוא״ל','email']]:
-   [['name','שם מלא','text'],['email','דוא״ל','email'],['id','תעודת זהות (רשות)','text'],['phone','טלפון (רשות)','tel']];
+   [['name','שם מלא','text'],['email','דוא״ל','email'],['id','תעודת זהות','text'],['phone','טלפון','tel']];
   for(const [key,title,type] of fields){
    const label=put('label',title,fieldset);
    const input=put('input','',label);input.type=type;input.name=role+'_'+key;input.dir='auto';
-   input.required=key==='name'||key==='email';input.maxLength={email:254,id:16,phone:30,name:90}[key];
+   input.required=true;input.maxLength={email:254,id:16,phone:30,name:90}[key];
    input.value=old.get(input.name)||'';
   }
  });

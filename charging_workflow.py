@@ -92,8 +92,8 @@ def create(c, body, actor, validate_email):
                 if body.get('verified_recipient') is not True:
                     raise ValueError('אחד המיילים אינו רשום לדירה בתפקיד שנבחר. יש לבדוק את הכתובת לפני השליחה.')
         signers.append({'role':role, 'name':name, 'email':address,
-                        'id':field(data.get('id',''),'תעודת זהות',16,False) if role!='installer' else '',
-                        'phone':field(data.get('phone',''),'טלפון',30,False) if role!='installer' else ''})
+                        'id':field(data.get('id',''),'תעודת זהות',16) if role!='installer' else '',
+                        'phone':field(data.get('phone',''),'טלפון',30) if role!='installer' else ''})
     if len({s['email'] for s in signers}) != len(signers):
         raise ValueError('לכל חותם בסבב נדרשת כתובת מייל משלו')
     details = {
