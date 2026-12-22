@@ -206,11 +206,14 @@ def preview_roles(payload):
     data=json.loads(payload) if isinstance(payload,str) else payload
     return ['committee','owner']+(['tenant'] if portal_rules.has_recorded_tenants(data) else [])
 
+BANK_DETAILS_TITLE = 'פרטי חשבון הבנק של ועד בניין חרוב'
+
 def visible_notices(c,apt,roles):
     candidates=c.execute("""SELECT id,kind,title,body,updated,version,audience FROM notices
         WHERE active=1 AND NOT EXISTS (SELECT 1 FROM notice_expirations e
         WHERE e.notice_id=notices.id AND e.expires_at<=?)
-        AND (apt IS NULL OR apt=?) ORDER BY updated DESC,id""",(int(time.time()),apt)).fetchall()
+        AND (apt IS NULL OR apt=?) AND (apt IS NOT NULL OR title<>?)
+        ORDER BY updated DESC,id""",(int(time.time()),apt,BANK_DETAILS_TITLE)).fetchall()
     owner_lives_here='owner' in roles and 'tenant' not in roles and any(
         n['audience']=='residents' for n in candidates) and portal_rules.apartment_has_resident_owner(c,apt)
     return [dict(notice_format.public({k:n[k] for k in ('id','kind','title','body','updated','version')}),
@@ -649,6 +652,14 @@ def app(env, start):
         if path == '/api/regulations' and method=='GET':
             row = c.execute('SELECT content FROM regulations WHERE id=1').fetchone()
             return respond({'blocks':json.loads(row['content']) if row else []})
+        if path == '/api/bank-details' and method=='GET':
+            row=c.execute("""SELECT n.body FROM notices n JOIN notice_portal_only p
+                ON p.notice_id=n.id AND p.version=n.version
+                WHERE n.apt IS NULL AND n.title=? AND n.active=1 AND n.audience='all'
+                AND NOT EXISTS (SELECT 1 FROM notice_archives a WHERE a.notice_id=n.id)
+                ORDER BY n.updated DESC,n.id LIMIT 1""",(BANK_DETAILS_TITLE,)).fetchone()
+            data=notice_format.public(dict(row)) if row else None
+            return respond({'details':data['body'] if data else ''})
         if path == '/api/summary' and method=='GET':
             row = c.execute('SELECT html FROM summary WHERE id=1').fetchone()
             html = tenant_summary.render(row['html']) if row else '<p dir="rtl">טרם הועלה סיכום</p>'
