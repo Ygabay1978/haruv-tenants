@@ -128,7 +128,10 @@ def send_email(address, code):
         raise RuntimeError('Email delivery failed') from None
 
 def send_charging_email(address,apt,link,pdf,key):
-    if not email_configured():raise RuntimeError('Email not configured')
+    from uuid import NAMESPACE_URL, uuid5
+    if not email_configured():
+        delivery_event('charging_email_failed', reason='email_not_configured')
+        raise RuntimeError('Email not configured')
     if link:
         title='בקשת חתימה על הסכם להתקנת עמדת טעינה לרכב חשמלי'
         message=f'הגיע תורך לחתום על הסכם ההתקנה של דירה {apt}. הקישור אישי ותקף עד לחתימה או עד תום 30 יום מפתיחת הסבב.'
@@ -139,14 +142,25 @@ def send_charging_email(address,apt,link,pdf,key):
         text_body=f'הושלם סבב החתימות עבור דירה {apt}. עותק ההסכם החתום מצורף.'
         html_body='<p>'+escape(text_body)+'</p>'
     payload={'sender':{'name':'ועד בניין חרוב','email':email(os.environ['EMAIL_FROM'])},'to':[{'email':address}],
-             'subject':title,'textContent':text_body,'htmlContent':rtl_email_html(title,html_body),'headers':{'idempotencyKey':key}}
+             'subject':title,'textContent':text_body,'htmlContent':rtl_email_html(title,html_body),'headers':{'idempotencyKey':str(uuid5(NAMESPACE_URL, ORIGIN.rstrip('/')+'/'+key))}}
     if pdf:payload['attachment']=[{'name':f'הסכם להתקנת עמדת טעינה לרכב חשמלי - דירה {apt}.pdf','content':pdf}]
     req=Request('https://api.brevo.com/v3/smtp/email',data=json.dumps(payload).encode(),
                 headers={'api-key':os.environ['BREVO_API_KEY'],'Content-Type':'application/json','Accept':'application/json'})
     try:
-        with urlopen(req,timeout=6) as response:
-            if response.status!=201:raise RuntimeError('Email not accepted')
-    except (HTTPError,URLError,TimeoutError,OSError):
+        with urlopen(req,timeout=8) as response:
+            if response.status!=201:
+                delivery_event('charging_email_failed', response.status, 'unexpected_provider_status')
+                raise RuntimeError('Email not accepted')
+        delivery_event('charging_email_provider_accepted', 201)
+    except HTTPError as error:
+        reason=provider_reason(error)
+        if reason=='duplicate_parameter':
+            delivery_event('charging_email_already_accepted', error.code, reason)
+            return
+        delivery_event('charging_email_failed',error.code,reason)
+        raise RuntimeError('Email not confirmed') from None
+    except (URLError, TimeoutError, OSError):
+        delivery_event('charging_email_failed',reason='provider_connection_failed')
         raise RuntimeError('Email not confirmed') from None
 
 def send_notice_emails(notice,addresses,key):
