@@ -54,6 +54,7 @@ def normalize(body):
 
 def encoded(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'))
 def apply(c,body,actor):
+    if 'history2026' in body:return apply_history(c,body,actor)
     data=normalize(body);ident=hashlib.sha256(encoded(data).encode()).hexdigest()
     preview=body.get('preview') is True
     with c.transaction(lock='finance-sync'):
@@ -84,3 +85,41 @@ def apply(c,body,actor):
         audit={'before':{'summary':previous_summary,'apartments':rows},'after':data}
         c.execute('INSERT INTO finance_imports(id,source_version,actor,at,payload) VALUES(?,?,?,?,?)',(ident,data['sourceVersion'],actor,int(time.time()),encoded(audit)))
         return dict(report,id=ident,saved=True)
+
+def apply_history(c,body,actor):
+    from datetime import date
+    source=body.get('history2026')
+    if not isinstance(source,dict) or not source or not set(source)<=set(map(str,range(1,72))):
+        raise ValueError('רשימת דירות לא תקינה')
+    with c.transaction(lock='finance-sync'):
+        changes=[]; skipped=[]; count=0
+        for key,entries in source.items():
+            apt=int(key)
+            row=c.execute('SELECT payload FROM apartments WHERE apt=?'+(' FOR UPDATE' if c.postgres else ''),(apt,)).fetchone()
+            if not row:raise ValueError('דירה חסרה')
+            data=json.loads(row['payload'])
+            if int(data.get('year',2026))!=2026:raise ValueError('שנת הדוח השתנתה')
+            payments=data.get('monthlyPayments',[])
+            saved=data.get('paymentHistory2026',[])
+            merged=list(saved)
+            for entry in entries:
+                if not isinstance(entry,list) or len(entry)!=5 or not all(type(v) is int for v in entry):raise ValueError('רישום לא תקין')
+                md,start,end,amount,flag=entry
+                stamp=date(2026,md//100,md%100)
+                if not (1<=start<=end<=12 and amount>0 and flag in (0,1,2,3,4,5,6,7)):raise ValueError('פרטי הפקדה לא תקינים')
+                check=(data.get("electricVehicle") or {}).get("months",[]) if flag==7 else payments
+                if any(m>len(check) or not check[m-1] or (flag!=7 and abs(float(check[m-1])-amount)>0.51) for m in range(start,end+1)):
+                    skipped.append([apt,start,end]);continue
+                item=[stamp.isoformat(),start,end,flag]
+                if item not in merged:merged.append(item)
+                count+=end-start+1
+            if merged!=saved:changes.append((apt,row['payload'],merged))
+        revision=hashlib.sha256(encoded([source,changes]).encode()).hexdigest()
+        report=dict(history=True,revision=revision,count=count,units=len(changes),skipped=skipped,unchanged=not changes)
+        if body.get('preview') is True:return report
+        if not changes or body.get('expectedRevision')!=revision:raise ValueError('נדרשת בדיקה חוזרת')
+        for apt,raw,items in changes:
+            data=json.loads(raw);data['paymentHistory2026']=items
+            c.execute('UPDATE apartments SET payload=? WHERE apt=?',(encoded(data),apt))
+        return dict(report,saved=True)
+

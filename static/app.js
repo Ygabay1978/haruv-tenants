@@ -493,6 +493,24 @@ async function load(){
     (a.data.monthlyPayments||[]).forEach((v,i)=>{
       const r=document.createElement('tr');const month=text('th',monthsHE[i],r);month.scope='row';const amount=text('td',money(v),r);amount.className=Number(v)>0?'paid':'unpaid';
       if(ev){const value=(ev.months||[])[i];const cell=text('td','',r);text('bdi',value===null||value===undefined?'—':money(value),cell).dir='rtl';if(value!==null&&value!==undefined){const unpaid=!!(ev.monthUnpaid||[])[i];cell.className=unpaid?'unpaid':'paid';cell.classList.add('ev-payment')}const note=(ev.monthNotes||[])[i];if(note){cell.classList.add('ev-payment');const consumption=text('bdi',note,cell);consumption.dir='rtl';consumption.className='ev-consumption'}}
+      const history=(a.data.paymentHistory2026||[]).filter(x=>i+1>=x[1]&&i+1<=x[2]);
+      const showDate=(date,first,last,flag,kind)=>{
+        const formatted=date.split('-').reverse().join('.');
+        const prefix=kind==='ev'?'טעינה':flag===1?'הופקד':flag===2?'תשלום חלקי':flag===3?'השלמה':flag===6?'תאריך צ׳ק':'שולם';
+        let coverage=monthsHE.slice(first-1,last);
+        if(flag===4)coverage=['נובמבר ודצמבר 2025',...coverage];
+        if(flag===5)coverage=['דצמבר 2025',...coverage];
+        const line=text('div',prefix+' '+formatted+(coverage.length>1?' · עבור '+coverage.join(', '):''),kind==='ev'?r.querySelector('.ev-payment')||amount:amount);
+        line.style.cssText='font:normal 13px/1.55 Arial;color:#384e54;white-space:normal;min-width:110px;max-width:215px;margin-top:4px';
+      };
+      for(const x of history)if(x[3]===7?ev?.months?.[i]>0:Number(v)>0)showDate(...x,x[3]===7?'ev':'dues');
+      for(const file of (a.data.receiptFiles||[])){
+        if(!file.months.includes(i+1)||file.year!==(a.data.collection?.year||2026)||!file.paymentDate)continue;
+        if(history.some(x=>(x[3]===7)===(file.kind==='ev')))continue;
+        const list=file.months.slice().sort((a,b)=>a-b);
+        if(list.length===list.at(-1)-list[0]+1)showDate(file.paymentDate,list[0],list.at(-1),0,file.kind);
+        else text('div',file.paymentDate.split('-').reverse().join('.')+' · '+list.map(n=>monthsHE[n-1]).join(', '),amount);
+      }
       const receipt=(a.data.monthlyReceipts||[])[i];const receiptCell=text('td',receipt||'—',r);receiptCell.className='receipt-number';const linked=(a.data.receiptFiles||[]).filter(file=>file.months.includes(i+1));if(linked.length){receiptCell.replaceChildren();for(const file of linked){const link=text('a',file.number,receiptCell);link.href='/api/receipts/'+file.id;link.target='_blank';link.rel='noopener';link.title='פתיחת קבלה';}}const noteCell=text('td','',r);noteCell.className='payment-note';const duesNote=a.data.paymentNotes?.[i+1]||'';const evNote=ev?.paymentNotes?.[i+1]||'';const noteText=text('span',duesNote||(!evNote?'—':''),noteCell);noteText.title=noteText.textContent;if(evNote){const chargeNote=text('span','טעינת רכב: '+evNote,noteCell);chargeNote.className='ev-payment-note';chargeNote.title=chargeNote.textContent;}body.appendChild(r)
     });
     table.appendChild(body);const scroll=document.createElement('div');scroll.className='payment-scroll';scroll.appendChild(table);detail.appendChild(scroll);box.appendChild(detail);observeUsage(detail,'payments',a.apt);evDetails(ev,box);evComparison(ev,a.data.collection?.throughMonth??0,box);$('apartments').appendChild(box);observeUsage(box,'apartment',a.apt)

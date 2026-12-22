@@ -40,6 +40,8 @@ def resident_payload(raw, apt, roles):
     result['canViewElectricVehicle']=required_role in roles or 'committee' in roles
     if not result['canViewElectricVehicle']:result.pop('electricVehicle',None)
     if isinstance(result.get('paymentNotes'),dict):result['paymentNotes']={k:short_payment_note(v) for k,v in result['paymentNotes'].items()}
+    if int(data.get('year',2026))==2026 and data.get('paymentHistory2026'):
+        result['paymentHistory2026']=[x for x in data['paymentHistory2026'] if x[3]!=7 or (result.get('electricVehicle') and result['canViewElectricVehicle'])]
     result['collection']=collection_status(result)
     return result
 
