@@ -524,6 +524,19 @@ def app(env, start):
                 else:
                     ident=secrets.token_hex(16)
                     with c.transaction(lock='notice:'+ident):
+                        if body.get('copyFrom'):
+                            src=body['copyFrom']
+                            wanted=body.get('copyIds')
+                            if not values[0] or email_only or chosen or not isinstance(src,str) or not isinstance(wanted,list) or not 1<=len(wanted)<=5:
+                                return respond({'error':'בחירת קבצים שגויה'},'400 Bad Request')
+                            rows=c.execute('SELECT * FROM notice_attachments WHERE notice_id=?',(src,)).fetchall()
+                            if sorted(str(x) for x in wanted)!=sorted(r['id'] for r in rows):
+                                return respond({'error':'הקבצים השתנו'},'409 Conflict')
+                            chosen=[]
+                            for row in rows:
+                                key=secrets.token_hex(16)
+                                c.execute('INSERT INTO notice_attachments VALUES(?,NULL,?,?,?,?,?)',(key,row['filename'],row['mime'],row['data'],row['size'],stamp))
+                                chosen.append(key)
                         c.execute('INSERT INTO notices VALUES(?,?,?,?,?,?,?,?,1)',(ident,*values,stamp))
                         if 'expires_on' in body:portal_rules.save_notice_expiry(c,ident,expiry)
                         if chosen is not None:attachments.bind(c,ident,chosen)
