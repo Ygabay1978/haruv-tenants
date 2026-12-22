@@ -83,7 +83,7 @@ def add_to(c,apt,roles,data,viewer_email=None):
         data['receiptFiles'].append(file)
     return data
 
-def record_dues_payment(snapshot, months, amount, paid_date, method, reference, balance):
+def record_dues_payment(snapshot, months, amount, paid_date, method, reference, balance, allocation=None, advance=0):
     """Allocate a documented payment across equal monthly fees, keeping one transfer note."""
     try:
         remaining=Decimal(str(balance))
@@ -92,20 +92,34 @@ def record_dues_payment(snapshot, months, amount, paid_date, method, reference, 
     values=snapshot.get('monthlyPayments')
     if not isinstance(values,list) or len(values)!=12:raise ValueError('כרטסת התשלומים אינה תקינה')
     share=amount/len(months)
-    if share!=share.quantize(Decimal('.01')):raise ValueError('יש לבדוק את חלוקת התשלום בין החודשים')
-    if len(months)>1:
+    if allocation:
+        try:
+            parts=[Decimal(str(x)) for x in allocation]
+            if len(parts)!=len(months) or any(not v.is_finite() or v<=0 or v!=v.quantize(Decimal('.01')) for v in parts) or sum(parts)+advance!=amount:raise ValueError()
+        except (InvalidOperation,ValueError,TypeError):raise ValueError('חלוקת התשלום אינה תואמת לסכום התקבול')
+    elif advance:raise ValueError('יש לפרט חלוקה חודשית')
+    elif share!=share.quantize(Decimal('.01')):raise ValueError('יש לבדוק את חלוקת התשלום בין החודשים')
+    if not allocation and len(months)>1:
         from decimal import ROUND_HALF_UP
         expected=Decimal(str(snapshot.get('monthly',0))).quantize(Decimal('1'),rounding=ROUND_HALF_UP)
         if share!=expected:raise ValueError('סכום התשלום אינו תואם לתעריף החודשי; יש לבדוק את החלוקה')
     result=dict(snapshot,monthlyPayments=list(values),paymentNotes=dict(snapshot.get('paymentNotes') or {}))
-    for month in months:
+    for index,month in enumerate(months):
+        if allocation:share=parts[index]
         previous=Decimal(str(values[month-1] or 0))
         if previous not in (Decimal(0),share):raise ValueError('בחודש כבר נרשם סכום אחר. יש לבדוק לפני עדכון')
         result['monthlyPayments'][month-1]=float(share)
+    if allocation and abs(Decimal(str(snapshot.get('due',0)))-sum(parts)-remaining)>Decimal('0.51'):
+        raise ValueError('היתרה אינה תואמת לכרטסת')
+    if advance:
+        year=int(snapshot.get('year',2026))+1
+        if snapshot.get('advanceJanuary'):raise ValueError('כבר נרשמה מקדמה')
+        result['advanceJanuary']={'year':year,'amount':float(advance),'date':paid_date.isoformat()}
     result['paid']=float(sum((Decimal(str(v or 0)) for v in result['monthlyPayments']),Decimal(0)))
     result['due']=float(remaining)
     note=paid_date.strftime('%d.%m.%Y')+' · '+method+(' · אסמכתא '+reference if reference else '')
     if len(months)>1:note+=' · עבור '+', '.join(receipt_docs.months[m-1] for m in months)+' '+str(snapshot.get('year',2026))
+    if advance:note+=f' · כולל מקדמה לינואר {year} בסך {advance:.2f} ₪'
     result['paymentNotes'][str(max(months))]=note
     return result
 
@@ -157,10 +171,15 @@ def issue(c,body,issuer):
         if not row:raise ValueError('הדירה אינה קיימת')
         snapshot=json.loads(row['payload'])
         if year!=int(snapshot.get('year',2026)):raise ValueError('שנת הקבלה אינה תואמת לכרטסת')
+        try:
+            advance=Decimal(str(body.get('advance') or 0))
+            if not advance.is_finite() or advance<0 or advance>=amount or advance!=advance.quantize(Decimal('.01')):raise ValueError()
+        except (ValueError,InvalidOperation):raise ValueError('מקדמה לא תקינה')
+        if (advance or body.get('allocation')) and (body.get('recordPayment') is not True or kind!='dues' or months!=body['months'] or advance and 12 not in months):raise ValueError('יש לבחור עדכון ועד בית וחודשים לפי הסדר')
         before_payment=None
         if body.get('recordPayment') is True:
             before_payment=row['payload']
-            if kind=='dues':snapshot=record_dues_payment(snapshot,months,amount,paid_date,method,reference,body.get('remainingBalance'))
+            if kind=='dues':snapshot=record_dues_payment(snapshot,months,amount,paid_date,method,reference,body.get('remainingBalance'),body.get('allocation'),advance)
             else:snapshot=record_ev_payment(snapshot,months,amount,paid_date,method,reference)
         if kind=='ev':
             ev=snapshot.get('electricVehicle') or {}
@@ -183,6 +202,11 @@ def issue(c,body,issuer):
         stamp=int(time.time());names=receipt_docs.months
         period=names[months[0]-1] if len(months)==1 else names[months[0]-1]+'–'+names[months[-1]-1]
         payload={'apt':apt,'year':year,'months':months,'kind':kind,'number':number,'amount':float(amount),'payer':payer,'date':paid_date.strftime('%d.%m.%Y'),'paymentDate':paid_date.isoformat(),'method':method,'reference':('אסמכתא: '+reference) if reference else 'ללא אסמכתא בנקאית','issueDate':datetime.now(ZoneInfo('Asia/Jerusalem')).strftime('%d.%m.%Y'),'description':('ועד בית' if kind=='dues' else 'טעינת רכב חשמלי')+' - '+period+' '+str(year),'note':paid_date.strftime('%d.%m.%Y')+' · '+method+(' · '+period if len(months)>1 else ''),'snapshot':snapshot,'issuer':issuer}
+        if advance:
+            extra=f' + ינואר {year+1} (חלקי) {advance:.2f} ₪'
+            payload['description']+=extra
+            payload['note']+=extra
+            payload['advanceJanuary']=snapshot['advanceJanuary']
         pdf=receipt_docs.render(payload)
         ident=secrets.token_hex(16)
         if before_payment is not None:

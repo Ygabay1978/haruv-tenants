@@ -45,6 +45,7 @@ def deliver(c,ident,sender):
 
 def issue(c,body,issuer,sender):
     result=receipts.issue(c,body,issuer)
+    if body.get('noMail') is True:return result
     try:result['notification']=deliver(c,result['id'],sender)
     except Exception:result['notification']={'state':'unknown','recipients':0}
     return result
