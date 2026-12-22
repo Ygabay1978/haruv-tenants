@@ -273,7 +273,8 @@ def app(env, start):
     if method=='GET' and path in ('/finance-import','/finance-import.js'):
         filename='finance-import.html' if path=='/finance-import' else 'finance-import.js'
         return respond((ROOT/'static'/filename).read_text(),kind=('text/html' if path=='/finance-import' else 'application/javascript')+'; charset=utf-8')
-    if not path.startswith('/api/'): return respond({'error':'לא נמצא'},'404 Not Found')
+    if not path.startswith('/api/') and not (method=='GET' and path=='/charging/admin'):
+        return respond({'error':'לא נמצא'},'404 Not Found')
     if method not in ('GET','POST'): return respond({'error':'פעולה לא מורשית'},'405 Method Not Allowed')
     if method == 'POST' and (not ORIGIN or not (env.get('HTTP_ORIGIN')==ORIGIN or (env.get('HTTP_ORIGIN')==DASHBOARD_ORIGIN and path.startswith('/api/admin/')))):
         return respond({'error':'בקשה לא מורשית'},'403 Forbidden')
