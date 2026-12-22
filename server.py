@@ -12,6 +12,7 @@ DB = os.environ.get('PORTAL_DB', '/data/portal.sqlite3')
 ORIGIN = os.environ.get('PORTAL_ORIGIN', '')
 DASHBOARD_ORIGIN = 'https://haruv-building-private.spiffydog258.chatgpt.site'
 import storage
+import charging_workflow as charging
 import finance_sync
 import receipt_mail
 import notice_reads, notice_format
@@ -126,6 +127,28 @@ def send_email(address, code):
         delivery_event('email_delivery_failed', reason='provider_connection_failed')
         raise RuntimeError('Email delivery failed') from None
 
+def send_charging_email(address,apt,link,pdf,key):
+    if not email_configured():raise RuntimeError('Email not configured')
+    if link:
+        title='בקשת חתימה על הסכם להתקנת עמדת טעינה לרכב חשמלי'
+        message=f'הגיע תורך לחתום על הסכם ההתקנה של דירה {apt}. הקישור אישי ותקף עד לחתימה או עד תום 30 יום מפתיחת הסבב.'
+        html_body=f'<p>{escape(message)}</p><p><a href="{escape(link,quote=True)}">פתיחת ההסכם לחתימה</a></p>'
+        text_body=message+'\n'+link
+    else:
+        title='הסכם חתום להתקנת עמדת טעינה לרכב חשמלי'
+        text_body=f'הושלם סבב החתימות עבור דירה {apt}. עותק ההסכם החתום מצורף.'
+        html_body='<p>'+escape(text_body)+'</p>'
+    payload={'sender':{'name':'ועד בניין חרוב','email':email(os.environ['EMAIL_FROM'])},'to':[{'email':address}],
+             'subject':title,'textContent':text_body,'htmlContent':rtl_email_html(title,html_body),'headers':{'idempotencyKey':key}}
+    if pdf:payload['attachment']=[{'name':f'הסכם להתקנת עמדת טעינה לרכב חשמלי - דירה {apt}.pdf','content':pdf}]
+    req=Request('https://api.brevo.com/v3/smtp/email',data=json.dumps(payload).encode(),
+                headers={'api-key':os.environ['BREVO_API_KEY'],'Content-Type':'application/json','Accept':'application/json'})
+    try:
+        with urlopen(req,timeout=6) as response:
+            if response.status!=201:raise RuntimeError('Email not accepted')
+    except (HTTPError,URLError,TimeoutError,OSError):
+        raise RuntimeError('Email not confirmed') from None
+
 def send_notice_emails(notice,addresses,key):
     import html
     if not email_configured():raise notice_mail.Rejected()
@@ -199,6 +222,10 @@ def app(env, start):
     path, method = env.get('PATH_INFO','/'), env.get('REQUEST_METHOD','GET')
     if method=='OPTIONS' and path.startswith('/api/'):
         return respond({}) if env.get('HTTP_ORIGIN')==DASHBOARD_ORIGIN else respond({'error':'מקור לא מורשה'},'403 Forbidden')
+    if method=='GET' and path in ('/charging.css','/charging-admin.js','/charging-recipient.js','/charging-links.js','/charging-logo.png','/charging/sign'):
+        asset='charging-recipient.html' if path=='/charging/sign' else path[1:]
+        mime={'css':'text/css; charset=utf-8','js':'application/javascript; charset=utf-8','png':'image/png','html':'text/html; charset=utf-8'}[asset.rsplit('.',1)[-1]]
+        return respond((ROOT/'static'/asset).read_bytes(),kind=mime)
     if method=='GET' and path in ('/notice-editor.js','/notice-rich.css','/i18n.js','/i18n-catalog.js','/i18n.css','/language-admin.js'):
         mime='text/css' if path.endswith('.css') else 'application/javascript'
         return respond((ROOT/'static'/path[1:]).read_text(),kind=mime+'; charset=utf-8')
@@ -252,13 +279,23 @@ def app(env, start):
         return respond({'error':'בקשה לא מורשית'},'403 Forbidden')
     try:
         n = int(env.get('CONTENT_LENGTH') or 0)
-        if n < 0 or n > (7500000 if path=='/api/admin/attachments/upload' else 1000000 if path=='/api/admin/translations' else 250000 if path=='/api/admin/directory/import' else 100000 if path=='/api/admin/notices' else 20000): raise ValueError()
+        if n < 0 or n > (7500000 if path=='/api/admin/attachments/upload' else 1000000 if path=='/api/admin/translations' else 250000 if path=='/api/admin/directory/import' else 200000 if path=='/api/charging/submit' else 100000 if path=='/api/admin/notices' else 20000): raise ValueError()
         body = json.loads(env['wsgi.input'].read(n) or b'{}') if method=='POST' else {}
         if not isinstance(body,dict): raise ValueError()
     except (ValueError,TypeError): return respond({'error':'בקשה לא תקינה'},'400 Bad Request')
     c = None
     try:
         c = connect()
+        if method=='POST' and path in ('/api/charging/info','/api/charging/document','/api/charging/submit'):
+            try:
+                ident, proof=body.get('id'),body.get('proof')
+                row=charging.authenticated(c,ident,proof,os.environ['OTP_SECRET'])
+                if path.endswith('/info'):return respond(charging.signer_info(row))
+                if path.endswith('/document'):return respond(base64.b64decode(row['template']),kind='application/pdf')
+                done=charging.sign(c,ident,proof,os.environ['OTP_SECRET'],body)
+                mail=charging.deliver(c,ident,os.environ['OTP_SECRET'],ORIGIN,send_charging_email)
+                return respond({'complete':done,'mailFailed':'failed' in mail.values()})
+            except ValueError as e:return respond({'error':str(e)},'400 Bad Request')
         if path in ('/api/send-code','/api/verify-code') and method=='POST':
             try: p = email(body.get('email'))
             except ValueError: return respond({'error':'יש להזין כתובת מייל תקינה'},'400 Bad Request')
@@ -314,6 +351,25 @@ def app(env, start):
             session = c.execute('SELECT email,expires FROM email_sessions WHERE digest=? AND expires>?',(digest,int(time.time()))).fetchone()
         if not session or not allowed(c,session['email']):return respond({'error':'יש להתחבר מחדש'},'401 Unauthorized')
         p=session['email']
+        if path in ('/charging/admin','/api/regulations/managed-charging-sign','/api/admin/charging/access') and method=='GET':
+            if not is_admin(c,p):return respond({'error':'פתיחת סבב חתימה זמינה לוועד בלבד'},'403 Forbidden')
+            if path.endswith('/access'):return respond({'ok':True})
+            return respond((ROOT/'static'/'charging-admin.html').read_bytes(),kind='text/html; charset=utf-8')
+        if path in ('/api/regulations/charging-preview','/api/regulations/charging-preview/download') and method=='GET':
+            raw=charging.TEMPLATE.read_bytes()
+            title='הסכם להתקנת עמדת טעינה לרכב חשמלי'
+            if path.endswith('/download'):
+                return respond(raw,kind='application/pdf',extra=[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(title+'.pdf'))])
+            requested=parse_qs(env.get('QUERY_STRING','')[:120]).get('page',['1'])[0]
+            page=int(requested) if re.fullmatch(r'[0-9]{1,5}',requested) else 1
+            number,total,picture=attachments.pdf_preview(raw,page)
+            previous=f'<a class="button secondary" href="?page={number-1}">עמוד קודם</a>' if number>1 else ''
+            following=f'<a class="button secondary" href="?page={number+1}">עמוד הבא</a>' if number<total else ''
+            view=(f'<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>'
+                  '<link rel="stylesheet" href="/charging.css"><header><div class="brand"><img src="/charging-logo.png" alt=""><div><strong>ועד בניין חרוב</strong><small>שתולים 57, תל אביב</small></div></div></header>'
+                  f'<main><h1>{title}</h1><nav class="actions"><a class="button" href="/api/regulations/charging-preview/download" download>הורדת ההסכם</a>{previous}<span>עמוד {number} מתוך {total}</span>{following}</nav>'
+                  f'<img style="display:block;max-width:100%;margin:20px auto;border:1px solid #d5dfe9" alt="עמוד {number} מתוך {total}" src="data:image/jpeg;base64,{picture}"></main></html>')
+            return respond(view,kind='text/html; charset=utf-8')
         if path.startswith('/api/receipts/') and method=='GET':
             download=path.endswith('/download')
             viewing=path.endswith('/view')
@@ -397,6 +453,30 @@ def app(env, start):
             return respond({'error':'פעולה לא מורשית'},'405 Method Not Allowed')
         if path.startswith('/api/admin/'):
             if not is_admin(c,p):return respond({'error':'גישה לוועד בלבד'},'403 Forbidden')
+            if path.startswith('/api/admin/charging/'):
+                action=path.rsplit('/',1)[-1]
+                try:
+                    query=parse_qs(env.get('QUERY_STRING','')[:200])
+                    if action=='packets' and method=='GET':
+                        apt_value=query.get('apt',[''])[0]
+                        if not re.fullmatch(r'[0-9]{1,3}',apt_value):raise ValueError('יש לבחור דירה')
+                        return respond({'packets':charging.list_packets(c,int(apt_value))})
+                    if action=='download' and method=='GET':
+                        row=charging.packet(c,query.get('id',[''])[0])
+                        if row['state']!='complete':raise ValueError('ההסכם טרם הושלם')
+                        title=f"הסכם להתקנת עמדת טעינה לרכב חשמלי - דירה {row['apt']}.pdf"
+                        return respond(base64.b64decode(row['final_pdf']),kind='application/pdf',extra=[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(title))])
+                    if method!='POST':return respond({'error':'פעולה לא זמינה'},'405 Method Not Allowed')
+                    if not limit(c,'charging-admin:'+p,40,3600):return respond({'error':'נא להמתין לפני ניסיון נוסף'},'429 Too Many Requests')
+                    if action=='cancel':
+                        charging.cancel(c,body.get('id'))
+                        return respond({'ok':True})
+                    if action in ('start','retry'):
+                        if not email_configured() or not ORIGIN:raise ValueError('שירות הדוא״ל אינו זמין כרגע')
+                        ident=charging.create(c,body,p,email) if action=='start' else body.get('id')
+                        return respond({'id':ident,'mail':charging.deliver(c,ident,os.environ['OTP_SECRET'],ORIGIN,send_charging_email,retry=action=='retry')})
+                    return respond({'error':'לא נמצא'},'404 Not Found')
+                except ValueError as e:return respond({'error':str(e)},'400 Bad Request')
             if path=='/api/admin/finance/import' and method=='POST':
                 if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל לצורך סנכרון כספי'},'403 Forbidden')
                 try:return respond(finance_sync.apply(c,body,p))
@@ -549,8 +629,6 @@ def app(env, start):
         if path == '/api/apartments' and method=='GET':
             rows = c.execute('SELECT a.apt,a.payload,group_concat(m.role) AS roles FROM apartments a JOIN email_memberships m ON a.apt=m.apt WHERE m.email=? AND m.active=1 GROUP BY a.apt ORDER BY a.apt',(p,)).fetchall()
             return respond({'canPreview':can_preview(c,p),'apartments':[{'apt':r['apt'],'roles':r['roles'].split(','),'data':receipts.add_to(c,r['apt'],r['roles'].split(','),portal_rules.add_ev_benchmark(c,r['apt'],portal_rules.resident_payload(r['payload'],r['apt'],r['roles'].split(','))),viewer_email=p),'notices':resident_notices(c,p,r['apt'])} for r in rows]})
-        if path == '/api/regulations/managed-charging-sign' and method=='GET':
-            return respond((ROOT/'static/HaruvChargingSign.html').read_bytes(),kind='text/html; charset=utf-8')
         if path == '/api/regulations/managed-charging.pdf' and method=='GET':
             return respond((ROOT/'static/HaruvManagedCharging.pdf').read_bytes(),kind='application/pdf',extra=[('Content-Disposition','inline; filename="HaruvManagedCharging.pdf"')])
         if path == '/api/regulations' and method=='GET':
@@ -566,5 +644,6 @@ def app(env, start):
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
 
 

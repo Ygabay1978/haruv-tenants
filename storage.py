@@ -2,8 +2,10 @@
 import os, re, sqlite3, threading
 from contextlib import contextmanager
 
-TABLES = ('finance_imports','portal_translations','notice_expirations','receipt_revisions','receipts','receipt_sequences','apartments', 'memberships', 'sessions', 'attempts', 'summary', 'email_memberships', 'email_sessions', 'email_challenges', 'presentation', 'notices', 'administrators', 'resident_viewers', 'notice_notifications', 'committee_account', 'dashboard_sessions', 'notice_archives', 'notice_attachments', 'usage_events', 'monitoring_state', 'service_providers', 'regulations', 'notice_reads', 'notice_email_only', 'notice_portal_only', 'receipt_notifications')
+TABLES = ('charging_packets','finance_imports','portal_translations','notice_expirations','receipt_revisions','receipts','receipt_sequences','apartments', 'memberships', 'sessions', 'attempts', 'summary', 'email_memberships', 'email_sessions', 'email_challenges', 'presentation', 'notices', 'administrators', 'resident_viewers', 'notice_notifications', 'committee_account', 'dashboard_sessions', 'notice_archives', 'notice_attachments', 'usage_events', 'monitoring_state', 'service_providers', 'regulations', 'notice_reads', 'notice_email_only', 'notice_portal_only', 'receipt_notifications')
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS charging_packets(id TEXT PRIMARY KEY, apt INTEGER NOT NULL, actor TEXT NOT NULL, created BIGINT NOT NULL, state TEXT NOT NULL, step INTEGER NOT NULL, details TEXT NOT NULL, signatures TEXT NOT NULL, template TEXT NOT NULL, template_hash TEXT NOT NULL, final_pdf TEXT NOT NULL, mail_state TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS charging_packets_apt ON charging_packets(apt,created);
 CREATE TABLE IF NOT EXISTS finance_imports(id TEXT PRIMARY KEY,source_version TEXT NOT NULL,actor TEXT NOT NULL,at BIGINT NOT NULL,payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS portal_translations(source_hash TEXT PRIMARY KEY,source TEXT NOT NULL,en TEXT NOT NULL,ar TEXT NOT NULL,ru TEXT NOT NULL,updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS notice_expirations(notice_id TEXT PRIMARY KEY,expires_on TEXT NOT NULL,expires_at BIGINT NOT NULL);
@@ -155,5 +157,6 @@ def connect(local_path):
     db=Database(c)
     migrate_notice_audience(db)
     return db
+
 
 

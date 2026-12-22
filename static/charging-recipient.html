@@ -1,0 +1,15 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>חתימה על הסכם עמדה מנוהלת | ועד בניין חרוב</title><link rel="stylesheet" href="/charging.css"><script src="/charging-recipient.js" defer></script></head>
+<body><header><div class="brand"><img src="/charging-logo.png" alt=""><div><strong>ועד בניין חרוב</strong><small>שתולים 57, תל אביב</small></div></div></header>
+<main><h1>חתימה על הסכם לעמדה מנוהלת</h1><p id="status" role="status">טוען את בקשת החתימה…</p>
+<form id="signing" hidden>
+<section class="card"><h2 id="title"></h2><p id="details"></p><a class="button secondary" id="agreement" target="_blank" rel="noopener">צפייה בהסכם לחתימה</a></section>
+<fieldset id="installer-fields" hidden><legend>פרטי ההתקנה</legend><div class="grid">
+<label>מספר רישיון<input name="license" maxlength="48"></label><label>מספר לוח<input name="panel" maxlength="48"></label>
+<label>מספר מעגל<input name="circuit" maxlength="48"></label><label>מספר סידורי של העמדה<input name="serial" maxlength="48"></label>
+</div></fieldset>
+<section class="card"><h2>חתימה אישית</h2><p>ציירו את החתימה באצבע או בעכבר.</p><canvas id="signature" width="700" height="180" aria-label="משטח ציור חתימה"></canvas>
+<button type="button" class="secondary" id="clear">ניקוי החתימה</button></section>
+<label><input type="checkbox" id="consent" required> קראתי את ההסכם ואני מסכים לתנאיו.</label>
+<p><button type="submit" id="submit">חתימה ואישור</button></p>
+</form></main></body></html>

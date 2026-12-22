@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ניהול הסכמי טעינה | ועד בניין חרוב</title><link rel="stylesheet" href="/charging.css"><script src="/charging-admin.js" defer></script></head>
+<body><header><div class="brand"><img src="/charging-logo.png" alt=""><div><strong>ועד בניין חרוב</strong><small>שתולים 57, תל אביב</small></div><a href="/">חזרה לפורטל</a></div></header>
+<main><h1>ניהול הסכמי טעינה</h1><p class="muted">מגדירים את פרטי הדירה ואת החותמים. כל חותם יקבל קישור אישי בתורו.</p>
+<p id="status" role="status"></p>
+<form id="packet" hidden>
+<section class="card"><h2>פרטי הדירה</h2>
+<div class="grid"><label>דירה<select name="apt" id="apt" required><option value="">בחירת דירה</option></select></label>
+<label>מסלול חתימה<select name="rented" id="rented"><option value="no">בעל הדירה והמתקין</option><option value="yes">השוכר, בעל הדירה והמתקין</option></select></label>
+<label>מספר חניה<input name="parking" required maxlength="25"></label><label>מפלס<input name="level" required maxlength="25"></label></div></section>
+<h2>חתימה לפי סדר</h2><div class="steps" id="signers"></div>
+<p class="notice">בסיום הסבב יישלח העותק החתום לכל החותמים ויישמר תחת הדירה שבחרת.</p>
+<label><input type="checkbox" id="verified" required> בדקתי את פרטי החותמים וכתובות הדוא״ל שלהם.</label>
+<div class="actions"><button type="submit" id="send">שליחת בקשה לחותם הראשון</button><a class="button secondary" href="/api/regulations/charging-preview" target="_blank" rel="noopener">צפייה בהסכם</a></div>
+</form>
+<section class="card" id="registry" hidden><h2>כרטסת הסכמי הטעינה של הדירה</h2><p class="muted" id="empty">בחרו דירה כדי לראות את ההסכמים שלה.</p><div id="packets"></div></section>
+</main></body></html>
