@@ -51,7 +51,7 @@
 (() => {
   const apartment = document.getElementById('apartment-pane');
   if (!apartment) return;
-  const totals = '.metric-monthly strong, .metric-paid strong, .metric-due strong';
+  const totals = '.metric-monthly strong, .metric-paid strong, .metric-due strong, .metric-ev strong';
   function formatTotals() {
     for (const amount of apartment.querySelectorAll(totals)) {
       const current = amount.textContent;
