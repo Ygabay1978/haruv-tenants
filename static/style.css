@@ -288,3 +288,35 @@ html[lang] #portal .portal-welcome #resident-greeting{
 /* Cleared annual balances use a positive status in every language. */
 #portal .metric-due.metric-settled{background:#edf7ef;border-color:#b8d8c0}
 #portal .metric-due.metric-settled strong{color:#20633c}
+
+
+/* Keep controls and content inside the viewport. Wide payment tables scroll independently. */
+@media(max-width:760px){
+  body,main,#portal,.portal-content,.portal-layout,.portal-sidebar,.apartment,.viewer-controls{min-width:0}
+  body>header{flex-wrap:wrap}
+  #viewer-form,.admin-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .admin-layout>.apartment,.viewer-controls form>div,#receipt-admin .people>label{min-width:0}
+  #portal .portal-navigation button,.viewer-controls button,#receipt-admin button,.admin-layout button{min-height:44px;white-space:normal}
+  #portal .portal-content,.section-heading,.notice,.person-contact,.admin-layout,#receipt-list{overflow-wrap:anywhere}
+  .viewer-controls select,.admin-layout input:not([type=checkbox]),.admin-layout select,.admin-layout textarea,#receipt-form input:not([type=checkbox]),#receipt-form select,#email-form input,#code-form input{
+    box-sizing:border-box;width:100%;min-width:0;max-width:100%;font-size:16px!important;min-height:44px
+  }
+  #portal-query{font-size:16px!important;min-height:44px}
+  #receipt-form .people{grid-template-columns:minmax(0,1fr)}
+  #receipt-list p{display:flex;flex-wrap:wrap;column-gap:8px;row-gap:5px;align-items:center}
+  .payment-scroll{max-width:100%;min-width:0;overscroll-behavior-inline:contain}
+  .payment-scroll:focus-visible{outline:2px solid #224d78;outline-offset:2px}
+  .apartment-picker-menu{width:100%;max-width:100%;inset-inline-start:0;inset-inline-end:auto}
+  .apartment-picker-trigger span:first-child{min-width:0}
+  #portal iframe{width:100%;max-width:100%}
+  #regulations-text{overflow-wrap:anywhere}
+  img,svg,canvas{max-width:100%}
+  dialog{max-width:calc(100% - 22px);max-height:calc(100dvh - 28px);overflow:auto}
+}
+@media(max-width:380px){
+  #portal .portal-hero{padding:14px;gap:8px}
+  #portal .portal-navigation button{font-size:14px}
+  #portal .metric{padding-inline:8px}
+  #portal .metric strong{font-size:clamp(18px,5.6vw,23px)}
+  .help-contacts,.login-support .help-contacts{grid-template-columns:minmax(0,1fr)}
+}

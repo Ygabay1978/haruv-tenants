@@ -3,13 +3,21 @@
 <body><header><div class="brand"><img src="/charging-logo.png" alt=""><div><strong>ועד בניין חרוב</strong><small>שתולים 57, תל אביב</small></div></div></header>
 <main><h1>חתימה על הסכם לעמדה מנוהלת</h1><p id="status" role="status">טוען את בקשת החתימה…</p>
 <form id="signing" hidden>
-<section class="card"><h2 id="title"></h2><p id="details"></p><a class="button secondary" id="agreement" target="_blank" rel="noopener">צפייה בהסכם לחתימה</a></section>
+<section class="card"><h2 id="title"></h2><p id="details"></p><div class="actions"><button type="button" class="secondary" id="agreement" aria-controls="agreement-preview" aria-expanded="false">צפייה בהסכם לחתימה</button><button type="button" class="secondary" id="prepare-agreement">הכנת PDF להורדה</button><a class="button secondary" id="agreement-download" download="Haruv_EV_Agreement.pdf" hidden>הורדת PDF</a></div>
+<div id="agreement-preview" hidden>
+ <div class="actions" aria-label="ניווט בתצוגת ההסכם">
+  <button type="button" class="secondary" id="previous-page">עמוד קודם</button><span id="agreement-page" role="status"></span><button type="button" class="secondary" id="next-page">עמוד הבא</button><button type="button" class="secondary" id="zoom-agreement" aria-pressed="false">הגדלה</button>
+ </div>
+ <div class="paper" tabindex="0" aria-label="עמוד ההסכם"><img id="agreement-image" alt=""></div>
+ <p role="status" id="agreement-error"></p>
+</div></section>
 <fieldset id="installer-fields" hidden><legend>פרטי ההתקנה</legend><div class="grid">
 <label>מספר רישיון<input name="license" maxlength="48"></label><label>מספר לוח<input name="panel" maxlength="48"></label>
 <label>מספר מעגל<input name="circuit" maxlength="48"></label><label>מספר סידורי של העמדה<input name="serial" maxlength="48"></label>
 </div></fieldset>
 <section class="card"><h2>חתימה אישית</h2><p>ציירו את החתימה באצבע או בעכבר.</p><canvas id="signature" width="700" height="180" aria-label="משטח ציור חתימה"></canvas>
 <button type="button" class="secondary" id="clear">ניקוי החתימה</button></section>
-<label><input type="checkbox" id="consent" required> קראתי את ההסכם ואני מסכים לתנאיו.</label>
+<label class="consent-row"><input type="checkbox" id="consent" required> קראתי את ההסכם ואני מסכים לתנאיו.</label>
 <p><button type="submit" id="submit">חתימה ואישור</button></p>
 </form></main></body></html>
+

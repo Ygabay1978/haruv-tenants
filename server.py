@@ -338,15 +338,22 @@ def app(env, start):
     c = None
     try:
         c = connect()
-        if method=='POST' and path in ('/api/charging/info','/api/charging/document','/api/charging/submit'):
+        if method=='POST' and path in ('/api/charging/info','/api/charging/document','/api/charging/document-preview','/api/charging/submit'):
             try:
                 ident, proof=body.get('id'),body.get('proof')
-                if path.endswith(('/info','/document')):
+                if path.endswith(('/info','/document','/document-preview')):
                     row,index=charging.signing_access(c,ident,proof,os.environ['OTP_SECRET'])
                     if path.endswith('/info'):return respond(charging.signer_info(row,index))
                     if row['state']!='open' or index!=row['step']:
                         return respond({'error':'הקישור זמין למעקב בלבד בשלב זה'},'403 Forbidden')
-                    return respond(base64.b64decode(row['template']),kind='application/pdf')
+                    raw=base64.b64decode(row['template'])
+                    if path.endswith('/document-preview'):
+                        requested=body.get('page',1)
+                        if type(requested) is not int or not 1<=requested<=100:
+                            raise ValueError('מספר העמוד אינו תקין')
+                        page,total,picture=attachments.pdf_preview(raw,requested)
+                        return respond({'page':page,'total':total,'image':picture})
+                    return respond(raw,kind='application/pdf')
                 done=charging.sign(c,ident,proof,os.environ['OTP_SECRET'],body)
                 mail=charging.deliver(c,ident,os.environ['OTP_SECRET'],ORIGIN,send_charging_email)
                 return respond({'complete':done,'mailFailed':'failed' in mail.values()})
@@ -763,6 +770,7 @@ status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
 
 
 

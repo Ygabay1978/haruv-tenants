@@ -16,3 +16,28 @@ canvas{width:100%;height:auto;display:block;border:1px solid #8b9db0;border-radi
 .item{border-top:1px solid #dae2eb;padding-block:14px}.item:last-child{padding-bottom:0}.tag{display:inline-block;background:#e9f0f8;border-radius:7px;padding:3px 9px;font-size:14px}
 @media(max-width:720px){main,.brand{padding-inline:15px}.steps{grid-template-columns:1fr}.card,fieldset{padding:14px}}
 @media(max-width:440px){.grid{grid-template-columns:1fr;gap:2px}}
+
+
+/* Signature forms, PDF previews and management pages share the same narrow layout. */
+main,.brand,.card,fieldset,.grid>*,.steps>*,.actions>*{min-width:0}
+.brand,.actions{flex-wrap:wrap}
+main,.brand{overflow-wrap:anywhere}
+input:not([type=checkbox]),select,textarea{max-width:100%;min-width:0}
+textarea{width:100%;min-height:108px;font:inherit}
+button,.button{white-space:normal;max-width:100%;text-align:center}
+#signature{height:clamp(132px,28vw,200px);width:100%}
+#agreement-preview{margin-top:14px}
+#agreement-preview img{display:block;width:100%;height:auto;margin:12px 0;border:1px solid #d5dfe9}
+#agreement-preview .actions{justify-content:space-between}
+#agreement-preview .paper{max-width:100%;overflow:auto}
+#agreement-preview .paper.is-magnified img{width:155%;max-width:none}
+.consent-row{display:flex;align-items:center;gap:10px;min-height:44px}
+.consent-row input{flex:none;width:21px;height:21px}
+@media(max-width:600px){
+  body :is(input:not([type=checkbox]),select,textarea){font-size:16px}
+  .card,.steps fieldset{padding:14px}
+  .brand img{width:42px;height:38px}
+  .brand a{margin-inline-start:0}
+  #agreement-preview .actions>*{flex:1 1 92px}
+  #submit{width:100%}
+}
