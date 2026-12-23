@@ -74,6 +74,10 @@ async function refresh(quiet=false){
    const retry=put('button','ניסיון שליחה חוזר',actions);retry.type='button';retry.className='secondary';
    retry.onclick=()=>action(retry,'retry',item.id);
   }
+  const remove=put('button','מחיקת סבב',actions);remove.type='button';remove.className='secondary';
+  remove.onclick=()=>{
+   if(confirm('להסיר את סבב החתימות של דירה '+item.apt+' מהמעקב? קישורי הסבב ייסגרו.'))action(remove,'delete',item.id);
+  };
   if(item.state==='open'){
    const cancel=put('button','הפסקת הסבב',actions);cancel.type='button';cancel.className='secondary';
    cancel.onclick=()=>{if(confirm('להפסיק את הסבב? לא ניתן יהיה לחתום אחרי ההפסקה.'))action(cancel,'cancel',item.id)};
@@ -84,7 +88,7 @@ async function action(button,kind,id){
  button.disabled=true;
  try{
   const result=await api('/api/admin/charging/'+kind,{id});
-  notice(kind==='cancel'?'הסבב בוטל.':Object.values(result.mail).includes('failed')?'יש מייל שטרם נשלח.': 'הבקשה עודכנה.');
+  notice(kind==='delete'?'הסבב הוסר מהמעקב.':kind==='cancel'?'הסבב בוטל.':Object.values(result.mail).includes('failed')?'יש מייל שטרם נשלח.': 'הבקשה עודכנה.');
   await refresh();
  }catch(e){notice(e.message,true)}finally{button.disabled=false}
 }

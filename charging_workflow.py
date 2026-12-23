@@ -67,8 +67,8 @@ def status(c, row):
 
 
 def list_packets(c, apt=None):
-    sql='SELECT id,apt,details,state,step,created,mail_state,signatures FROM charging_packets'
-    if apt is not None:sql+=' WHERE apt=?'
+    sql="SELECT id,apt,details,state,step,created,mail_state,signatures FROM charging_packets WHERE state<>'deleted'"
+    if apt is not None:sql+=' AND apt=?'
     rows=c.execute(sql+' ORDER BY created DESC,id DESC',() if apt is None else (apt,)).fetchall()
     return [status(c,row) for row in rows]
 
@@ -125,6 +125,7 @@ def create(c, body, actor, validate_email):
 
 def signing_access(c, ident, proof, secret):
     row=packet(c,ident)
+    if row['state']=='deleted':raise ValueError('הסבב הוסר על ידי ועד הבית')
     if not isinstance(proof,str) or not re.fullmatch(r'[a-f0-9]{64}',proof):
         raise ValueError('יש לפתוח את הקישור האישי שנשלח במייל')
     signers=json.loads(row['details'])['signers']
@@ -338,3 +339,10 @@ def cancel(c, ident):
         if row['state']!='open':
             raise ValueError('רק סבב פתוח ניתן לביטול')
         c.execute("UPDATE charging_packets SET state='cancelled' WHERE id=?",(ident,))
+
+
+def delete_packet(c, ident):
+    # Retain the historical record while closing access and removing it from tracking.
+    packet(c,ident)
+    with c.transaction(lock='charging-packet:'+ident):
+        c.execute("UPDATE charging_packets SET state='deleted' WHERE id=?",(ident,))

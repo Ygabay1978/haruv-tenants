@@ -523,6 +523,9 @@ def app(env, start):
                         return respond(base64.b64decode(row['final_pdf']),kind='application/pdf',extra=[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(title))])
                     if method!='POST':return respond({'error':'פעולה לא זמינה'},'405 Method Not Allowed')
                     if not limit(c,'charging-admin:'+p,40,3600):return respond({'error':'נא להמתין לפני ניסיון נוסף'},'429 Too Many Requests')
+                    if action=='delete':
+                        charging.delete_packet(c,body.get('id'))
+                        return respond({'ok':True})
                     if action=='cancel':
                         charging.cancel(c,body.get('id'))
                         return respond({'ok':True})
