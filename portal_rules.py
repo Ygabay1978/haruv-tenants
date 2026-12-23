@@ -39,6 +39,15 @@ def resident_payload(raw, apt, roles):
     result['hasElectricVehicle']=bool(data.get('electricVehicle') and data['electricVehicle'].get('active',True))
     result['canViewElectricVehicle']=required_role in roles or 'committee' in roles
     if not result['canViewElectricVehicle']:result.pop('electricVehicle',None)
+    elif int(data.get('year',2026))==2026 and isinstance(result.get('electricVehicle'),dict):
+        ev=result['electricVehicle']
+        notes=ev.get('sourceNotes')
+        if isinstance(notes,list):
+            # December amounts in the legacy source text are from December 2025.
+            legacy=re.compile(r'דצמבר(?:\s+2025)?\s*[-–—:]\s*(?:₪\s*)?[\d,.]+\s*(?:₪|ש["״]ח)?')
+            result['electricVehicle']={**ev,'sourceNotes':[
+                note for note in notes if not isinstance(note,str) or not legacy.fullmatch(note.strip())
+            ]}
     if isinstance(result.get('paymentNotes'),dict):result['paymentNotes']={k:short_payment_note(v) for k,v in result['paymentNotes'].items()}
     if int(data.get('year',2026))==2026 and data.get('paymentHistory2026'):
         result['paymentHistory2026']=[x for x in data['paymentHistory2026'] if x[3]!=7 or (result.get('electricVehicle') and result['canViewElectricVehicle'])]
@@ -139,3 +148,4 @@ def notice_expiry_fields(c,ident):
 def save_notice_expiry(c,ident,expiry):
     if expiry is None:c.execute('DELETE FROM notice_expirations WHERE notice_id=?',(ident,))
     else:c.execute('INSERT INTO notice_expirations VALUES(?,?,?) ON CONFLICT(notice_id) DO UPDATE SET expires_on=excluded.expires_on,expires_at=excluded.expires_at',(ident,expiry['expires_on'],expiry['expires_at']))
+

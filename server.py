@@ -552,6 +552,18 @@ const data=await response.json();if(!response.ok)throw Error(data.error||'העד
 status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map(x=>x.name+' ('+x.email+')').join(' · ');
 }catch(error){status.textContent=error.message}finally{button.disabled=false}};
 </script></html>""",kind='text/html; charset=utf-8')
+            if path=='/api/admin/payment-ledger' and method=='GET':
+                params=parse_qs(env.get('QUERY_STRING','')[:100])
+                value=params.get('apt',[''])[0]
+                if not re.fullmatch(r'[0-9]{1,3}',value):return respond({'error':'יש לבחור דירה'},'400 Bad Request')
+                apt=int(value)
+                row=c.execute('SELECT payload FROM apartments WHERE apt=?',(apt,)).fetchone()
+                if not row:return respond({'error':'הדירה לא נמצאה'},'404 Not Found')
+                data=portal_rules.resident_payload(row['payload'],apt,['committee'])
+                data=receipts.add_to(c,apt,['committee'],data)
+                raw=receipts.receipt_docs.payment_ledger(apt,data)
+                name=f"כרטסת תשלומי ועד הבית דירה {apt} שנת {data.get('collection',{}).get('year',2026)}.pdf"
+                return respond(raw,kind='application/pdf',extra=[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(name))])
             if path=='/api/admin/finance/import' and method=='POST':
                 if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל לצורך סנכרון כספי'},'403 Forbidden')
                 try:return respond(finance_sync.apply(c,body,p))
@@ -727,6 +739,7 @@ status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
 
 
 

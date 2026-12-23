@@ -131,3 +131,77 @@ def render(e):
  rule(25);txt('הופק ב-'+e['issueDate']+' · ועד הבית חרוב · שתולים 57 תל אביב',W/2,13,7,muted,align='center');c.save()
  return stream.getvalue()
 
+
+
+
+def payment_ledger(apt,data):
+    """Shareable building dues ledger for one apartment and reporting year."""
+    import math
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from reportlab.lib import colors
+    from reportlab.lib.utils import simpleSplit
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import ParagraphStyle
+
+    def rtl(value):
+        return get_display(str(value),base_dir='R')
+
+    def amount(value):
+        if isinstance(value,(int,float)) and math.isfinite(value):
+            return f'₪ {value:,.2f}'
+        return '—'
+
+    year=data.get('collection',{}).get('year',data.get('year',2026))
+    output=BytesIO()
+    doc=SimpleDocTemplate(output,pagesize=A4,rightMargin=38,leftMargin=38,topMargin=39,bottomMargin=39,
+                          title=f'כרטסת תשלומי ועד הבית | דירה {apt}')
+    heading=ParagraphStyle('LedgerHeading',fontName='NumBold',fontSize=17,leading=24,alignment=2,textColor=HexColor('#172e47'))
+    body=ParagraphStyle('LedgerText',fontName='Num',fontSize=10,leading=15,alignment=2,textColor=HexColor('#172e47'))
+
+    def para(value,style=body):
+        return Paragraph(escape(rtl(value)),style)
+
+    story=[para('ועד בניין חרוב | שתולים 57, תל אביב'),Spacer(1,12),
+           para('כרטסת תשלומי ועד הבית',heading),Spacer(1,6),
+           para(f'דירה {apt} | שנת {year}'),Spacer(1,5),
+           para('הופק ביום '+datetime.now(ZoneInfo('Asia/Jerusalem')).strftime('%d/%m/%Y')),
+           Spacer(1,14)]
+    summary=[('יתרה שנתית',data.get('due')),('שולם השנה',data.get('paid')),('חיוב חודשי',data.get('monthly'))]
+    overview=Table([[rtl(label) for label,_ in summary],[amount(value) for _,value in summary]],colWidths=[172]*3)
+    overview.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),'Num'),('ALIGN',(0,0),(-1,-1),'CENTER'),
+                                  ('BACKGROUND',(0,0),(-1,-1),HexColor('#edf3f9')),
+                                  ('TOPPADDING',(0,0),(-1,-1),8),('BOTTOMPADDING',(0,0),(-1,-1),8)]))
+    story.extend([overview,Spacer(1,18)])
+    rows=[[rtl(x) for x in ('פרטי תשלום','מספר קבלה','שולם','חודש')]]
+    payments=data.get('monthlyPayments') or []
+    history=data.get('paymentHistory2026') or []
+    notes=data.get('paymentNotes') or {}
+    files=data.get('receiptFiles') or []
+    references=data.get('monthlyReceipts') or []
+    for month,label in enumerate(months,1):
+        value=payments[month-1] if month<=len(payments) else None
+        numbers=[str(item['number']) for item in files if item.get('kind')=='dues' and item.get('year')==year and month in item.get('months',[])]
+        if not numbers and month<=len(references) and references[month-1]:
+            numbers=[str(references[month-1])]
+        note=notes.get(str(month),notes.get(month,'')) if isinstance(notes,dict) else ''
+        if not note:
+            dates=[]
+            for md,start,end,kind in history:
+                if kind!=7 and start<=month<=end and isinstance(md,int):
+                    date=f'{md%100:02d}/{md//100:02d}/{year}'
+                    if date not in dates:dates.append(date)
+            note=' · '.join(dates)
+        wrapped='\n'.join(rtl(line) for line in simpleSplit(str(note or '—'),'Num',9,226))
+        rows.append([wrapped,'\n'.join(numbers) or '—',amount(value),rtl(label)])
+    table=Table(rows,colWidths=[240,100,96,80],repeatRows=1)
+    table.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),'Num'),('FONTNAME',(0,0),(-1,0),'NumBold'),
+                               ('FONTSIZE',(0,0),(-1,-1),9),('LEADING',(0,0),(-1,-1),13),
+                               ('ALIGN',(0,0),(-1,-1),'RIGHT'),('VALIGN',(0,0),(-1,-1),'TOP'),
+                               ('BACKGROUND',(0,0),(-1,0),HexColor('#224d78')),
+                               ('TEXTCOLOR',(0,0),(-1,0),colors.white),
+                               ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,HexColor('#f4f7fa')]),
+                               ('BOTTOMPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7)]))
+    story.extend([table,Spacer(1,13),para('הכרטסת מפרטת את דמי ועד הבית. חיובי טעינת רכב מופיעים בנפרד בפורטל.')])
+    doc.build(story)
+    return output.getvalue()
