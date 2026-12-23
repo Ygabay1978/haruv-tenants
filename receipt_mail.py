@@ -14,6 +14,15 @@ def recipient(c,row):
         (row['apt'],address,role)).fetchone()
     return address if membership else None
 
+def recipients(c,row):
+    primary=recipient(c,row)
+    result={primary} if primary else set()
+    copies=c.execute("""SELECT r.email,r.role FROM receipt_copy_recipients r JOIN email_memberships g
+        ON r.apt=g.apt AND r.email=g.email AND r.role=g.role
+        WHERE r.apt=? AND r.starts<=? AND g.active=1""",(row['apt'],row['issued'])).fetchall()
+    result.update(r['email'] for r in copies if receipts.permitted(row['kind'],row['apt'],[r['role']]))
+    return sorted(result)
+
 def latest(c,ident):
     row=c.execute('SELECT state,updated FROM receipt_notifications WHERE receipt_id=?',(ident,)).fetchone()
     if not row:return None
@@ -27,8 +36,8 @@ def deliver(c,ident,sender):
         if not row:raise ValueError('הקבלה לא נמצאה')
         old=c.execute('SELECT state FROM receipt_notifications WHERE receipt_id=?',(ident,)).fetchone()
         if old and old['state'] not in ('failed','pending'):return latest(c,ident)
-        address=recipient(c,row)
-        if not address:return {'state':'recipient_unresolved','recipients':0}
+        addresses=recipients(c,row)
+        if not addresses:return {'state':'recipient_unresolved','recipients':0}
         stamp=int(time.time())
         c.execute("""INSERT INTO receipt_notifications(receipt_id,state,updated) VALUES(?,'sending',?)
             ON CONFLICT(receipt_id) DO UPDATE SET state='sending',updated=excluded.updated""",(ident,stamp))
@@ -36,12 +45,12 @@ def deliver(c,ident,sender):
     body='קבלה על התשלום שלך מחכה לך בפורטל הדיירים. לאחר ההתחברות ניתן לצפות בקבלה או להוריד אותה.'
     state='accepted'
     try:
-        sender({'title':'קבלה על התשלום שלך מחכה לך בפורטל','body':body,'email_only':True},[address],key)
+        sender({'title':'קבלה על התשלום שלך מחכה לך בפורטל','body':body,'email_only':True},addresses,key)
     except notice_mail.Rejected:state='failed'
     except Exception:state='unknown'
     c.execute('UPDATE receipt_notifications SET state=?,updated=? WHERE receipt_id=?',(state,int(time.time()),ident))
     c.commit()
-    return {'state':state,'recipients':1}
+    return {'state':state,'recipients':len(addresses)}
 
 def issue(c,body,issuer,sender):
     result=receipts.issue(c,body,issuer)

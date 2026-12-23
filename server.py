@@ -202,6 +202,40 @@ def is_admin(c,address):
 def can_preview(c,address):
     return is_admin(c,address) or c.execute('SELECT 1 FROM resident_viewers v JOIN committee_account o ON o.email=v.email AND o.id=1 WHERE v.email=? AND v.active=1',(address,)).fetchone() is not None
 
+def set_contact_routing(c,body):
+    apt=body.get('apt')
+    if type(apt) is not int or not 1<=apt<=999:raise ValueError('מספר דירה אינו תקין')
+    name, copy_name=body.get('contact'),body.get('copy')
+    if any(not isinstance(n,str) or not n.strip() or len(n)>160 for n in (name,copy_name)):
+        raise ValueError('יש להזין את שמות שני אנשי הקשר')
+    new=email(body.get('email'))
+    with c.transaction(lock='directory-update'):
+        row=c.execute('SELECT payload FROM apartments WHERE apt=?',(apt,)).fetchone()
+        if not row:raise ValueError('הדירה לא נמצאה')
+        data=json.loads(row['payload'])
+        group=data.get('tenantContacts',[])
+        def resolve(value):
+            keys=directory_update.tokens(value)
+            found=[item for item in group if keys and keys<=directory_update.tokens(item.get('name',''))]
+            if len(found)!=1:raise ValueError('השם חסר או מופיע יותר מפעם אחת ברשימת השוכרים')
+            return found[0]
+        target,other=resolve(name),resolve(copy_name)
+        if target is other:raise ValueError('יש להזין שני אנשי קשר שונים')
+        companion=email(other.get('email'))
+        if new==companion:raise ValueError('לשני הנמענים צריך להיות מייל שונה')
+        previous=str(target.get('email') or '').strip().lower()
+        target['email']=new
+        c.execute('UPDATE apartments SET payload=? WHERE apt=?',(json.dumps(data,ensure_ascii=False),apt))
+        for address in (new,companion):
+            c.execute("""INSERT INTO email_memberships(email,apt,role,active) VALUES(?,?,'tenant',1)
+                ON CONFLICT(email,apt,role) DO UPDATE SET active=1""",(address,apt))
+            c.execute("""INSERT INTO receipt_copy_recipients(apt,email,role,starts) VALUES(?,?,'tenant',?)
+                ON CONFLICT(apt,email,role) DO NOTHING""",(apt,address,int(time.time())))
+        if previous and previous!=new and not any(str(item.get('email') or '').strip().lower()==previous for item in group):
+            c.execute("UPDATE email_memberships SET active=0 WHERE apt=? AND email=? AND role='tenant'",(apt,previous))
+            c.execute("DELETE FROM receipt_copy_recipients WHERE apt=? AND email=? AND role='tenant'",(apt,previous))
+    return {'apt':apt,'contacts':[{'name':target['name'],'email':new},{'name':other['name'],'email':companion}]}
+
 def preview_roles(payload):
     data=json.loads(payload) if isinstance(payload,str) else payload
     return ['committee','owner']+(['tenant'] if portal_rules.has_recorded_tenants(data) else [])
@@ -495,6 +529,29 @@ def app(env, start):
                         return respond({'id':ident,'mail':charging.deliver(c,ident,os.environ['OTP_SECRET'],ORIGIN,send_charging_email,retry=action=='retry')})
                     return respond({'error':'לא נמצא'},'404 Not Found')
                 except ValueError as e:return respond({'error':str(e)},'400 Bad Request')
+            if path=='/api/admin/contact-routing':
+                if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל'},'403 Forbidden')
+                if method=='POST':
+                    try:return respond(set_contact_routing(c,body))
+                    except ValueError as error:return respond({'error':str(error)},'400 Bad Request')
+                return respond("""<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">
+<title>עדכון מייל ונמענים לדירה</title><link rel="stylesheet" href="/charging.css">
+<main><h1>עדכון מייל ונמענים לדירה</h1><form class="card">
+<label>מספר דירה<input name="apt" type="number" min="1" max="999" required></label>
+<label>שם השוכר לעדכון<input name="contact" required maxlength="160"></label>
+<label>מייל חדש<input name="email" type="email" required maxlength="254"></label>
+<label>שם הנמען הנוסף לקבלות<input name="copy" required maxlength="160"></label>
+<p>השמירה מעדכנת את אנשי הקשר והכניסה לפורטל, ומגדירה את שני הנמענים לקבלות עתידיות.</p>
+<button>שמירת עדכון</button></form><p role="status"></p></main>
+<script>document.querySelector('form').onsubmit=async e=>{
+e.preventDefault();const form=e.currentTarget,button=form.querySelector('button'),status=document.querySelector('[role=status]');
+button.disabled=true;try{
+const body=Object.fromEntries(new FormData(form));body.apt=Number(body.apt);
+const response=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const data=await response.json();if(!response.ok)throw Error(data.error||'העדכון נכשל');
+status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map(x=>x.name+' ('+x.email+')').join(' · ');
+}catch(error){status.textContent=error.message}finally{button.disabled=false}};
+</script></html>""",kind='text/html; charset=utf-8')
             if path=='/api/admin/finance/import' and method=='POST':
                 if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל לצורך סנכרון כספי'},'403 Forbidden')
                 try:return respond(finance_sync.apply(c,body,p))
