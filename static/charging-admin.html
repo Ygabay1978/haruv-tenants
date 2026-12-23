@@ -9,10 +9,18 @@
 <div class="grid"><label>דירה<select name="apt" id="apt" required><option value="">בחירת דירה</option></select></label>
 <label>מסלול חתימה<select name="rented" id="rented"><option value="no">בעל הדירה והמתקין</option><option value="yes">השוכר, בעל הדירה והמתקין</option></select></label>
 <label>מספר חניה<input name="parking" required maxlength="25"></label><label>מפלס<input name="level" required maxlength="25"></label></div></section>
-<h2>חתימה לפי סדר</h2><div class="steps" id="signers"></div>
+<h2>חתימה לפי סדר</h2><p class="muted">פרטי אנשי הקשר נטענים מהכרטסת. אפשר לבחור איש קשר אחר או לערוך את השדות. תעודת זהות שאינה שמורה תישאר למילוי.</p>
+<div class="steps" id="signers"></div>
 <p class="notice">בסיום הסבב יישלח העותק החתום לכל החותמים ויישמר תחת הדירה שבחרת.</p>
-<label><input type="checkbox" id="verified" required> בדקתי את פרטי החותמים וכתובות הדוא״ל שלהם.</label>
+<label class="consent-row"><input type="checkbox" id="verified" required> בדקתי את פרטי החותמים וכתובות הדוא״ל שלהם.</label>
 <div class="actions"><button type="submit" id="send">שליחת בקשה לחותם הראשון</button><a class="button secondary" href="/api/regulations/charging-preview" target="_blank" rel="noopener">צפייה בהסכם</a></div>
 </form>
+<section class="card" id="installer-settings" hidden>
+<details><summary>ברירת מחדל למתקין EVAR</summary>
+<form id="installer-default-form">
+<label>דוא״ל ברירת המחדל של המתקין<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+<button class="secondary" type="submit">שמירת ברירת מחדל</button>
+<p role="status" id="installer-status"></p>
+</form></details></section>
 <section class="card" id="registry" hidden><h2>מעקב אחר סבבי חתימות</h2><div class="actions"><button class="secondary" type="button" id="all-packets">כל הדירות</button><button class="secondary" type="button" id="refresh-packets">רענון סטטוס</button></div><p class="muted" id="empty" role="status"></p><div id="packets"></div></section>
 </main></body></html>

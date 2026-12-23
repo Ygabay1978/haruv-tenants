@@ -73,6 +73,33 @@ def list_packets(c, apt=None):
     return [status(c,row) for row in rows]
 
 
+def installer_defaults(c):
+    row = c.execute('SELECT installer_email FROM charging_settings WHERE id=1').fetchone()
+    return {'name':'EVAR','email':row['installer_email'] if row else ''}
+
+
+def set_installer(c, address, validate_email):
+    address = validate_email(address)
+    with c.transaction(lock='charging-settings'):
+        c.execute('INSERT INTO charging_settings(id,installer_email) VALUES(1,?) '
+                  'ON CONFLICT(id) DO UPDATE SET installer_email=excluded.installer_email',(address,))
+    return installer_defaults(c)
+
+
+def signer_defaults(c, apt):
+    row = c.execute('SELECT payload FROM apartments WHERE apt=?',(apt,)).fetchone()
+    if not row:
+        raise ValueError('יש לבחור דירה קיימת')
+    payload = json.loads(row['payload'])
+    result = {}
+    for role, contacts, names in [('owner','ownerContacts','owners'),('tenant','tenantContacts','tenants')]:
+        people = payload.get(contacts) or [{'name':name} for name in payload.get(names) or []]
+        result[role] = [{key: str(person.get(key) or '').strip()
+                         for key in ('name','email','phone','id')}
+                        for person in people if isinstance(person,dict) and person.get('name')]
+    return result
+
+
 def create(c, body, actor, validate_email):
     apt = body.get('apt')
     if type(apt) is not int or not c.execute('SELECT 1 FROM apartments WHERE apt=?', (apt,)).fetchone():
@@ -331,6 +358,33 @@ def deliver(c, ident, secret, origin, mailer, retry=False):
                 mail[key]=MAIL_FAILED
             c.execute('UPDATE charging_packets SET mail_state=? WHERE id=?',(write_json(mail),ident))
     return json.loads(packet(c,ident)['mail_state'])
+
+
+def resend_invitation(c, ident, step, address, secret, origin, mailer):
+    if type(step) is not int:
+        raise ValueError('שלב חתימה לא תקין')
+    packet(c,ident)
+    key = f'invite:{step}'
+    with c.transaction(lock='charging-packet:'+ident):
+        row = packet(c,ident)
+        if row['state']!='open' or row['step']!=step:
+            raise ValueError('שלב החתימה השתנה. יש לרענן את הרשימה.')
+        signer = json.loads(row['details'])['signers'][step]
+        if signer['email']!=address:
+            raise ValueError('כתובת החותם השתנתה. יש לרענן את הרשימה.')
+        mail = json.loads(row['mail_state'])
+        stamp = int(time.time())
+        if stamp - mail.get('resentAt:'+key,0) < 60:
+            raise ValueError('יש להמתין דקה בין שליחות חוזרות.')
+        link = origin.rstrip('/') + f'/charging/sign#{ident}.{token(secret,ident,step)}'
+        try:
+            mailer(address,row['apt'],link,'',f'charging-{ident}-{key}-resend-{stamp}')
+            mail[key] = MAIL_ACCEPTED
+        except (OSError, RuntimeError):
+            mail[key] = MAIL_FAILED
+        mail['resentAt:'+key] = stamp
+        c.execute('UPDATE charging_packets SET mail_state=? WHERE id=?',(write_json(mail),ident))
+    return mail
 
 
 def cancel(c, ident):

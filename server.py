@@ -516,9 +516,17 @@ def app(env, start):
         if path.startswith('/api/admin/'):
             if not is_admin(c,p):return respond({'error':'גישה לוועד בלבד'},'403 Forbidden')
             if path.startswith('/api/admin/charging/'):
+                if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל'},'403 Forbidden')
                 action=path.rsplit('/',1)[-1]
                 try:
                     query=parse_qs(env.get('QUERY_STRING','')[:200])
+                    if action=='defaults' and method=='GET':
+                        apt_value=query.get('apt',[''])[0]
+                        data={'installer':charging.installer_defaults(c)}
+                        if apt_value:
+                            if not re.fullmatch(r'[0-9]{1,3}',apt_value):raise ValueError('יש לבחור דירה')
+                            data.update(charging.signer_defaults(c,int(apt_value)))
+                        return respond(data)
                     if action=='packets' and method=='GET':
                         apt_value=query.get('apt',[''])[0]
                         if apt_value and not re.fullmatch(r'[0-9]{1,3}',apt_value):raise ValueError('יש לבחור דירה')
@@ -530,6 +538,13 @@ def app(env, start):
                         return respond(base64.b64decode(row['final_pdf']),kind='application/pdf',extra=[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(title))])
                     if method!='POST':return respond({'error':'פעולה לא זמינה'},'405 Method Not Allowed')
                     if not limit(c,'charging-admin:'+p,40,3600):return respond({'error':'נא להמתין לפני ניסיון נוסף'},'429 Too Many Requests')
+                    if action=='installer-default':
+                        return respond({'installer':charging.set_installer(c,body.get('email'),email)})
+                    if action=='resend':
+                        if not email_configured() or not ORIGIN:raise ValueError('שירות הדוא״ל אינו זמין כרגע')
+                        mail=charging.resend_invitation(c,body.get('id'),body.get('step'),email(body.get('email')),
+                                                        os.environ['OTP_SECRET'],ORIGIN,send_charging_email)
+                        return respond({'mail':mail})
                     if action=='delete':
                         charging.delete_packet(c,body.get('id'))
                         return respond({'ok':True})

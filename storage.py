@@ -2,9 +2,10 @@
 import os, re, sqlite3, threading
 from contextlib import contextmanager
 
-TABLES = ('receipt_copy_recipients','charging_packets','finance_imports','portal_translations','notice_expirations','receipt_revisions','receipts','receipt_sequences','apartments', 'memberships', 'sessions', 'attempts', 'summary', 'email_memberships', 'email_sessions', 'email_challenges', 'presentation', 'notices', 'administrators', 'resident_viewers', 'notice_notifications', 'committee_account', 'dashboard_sessions', 'notice_archives', 'notice_attachments', 'usage_events', 'monitoring_state', 'service_providers', 'regulations', 'notice_reads', 'notice_email_only', 'notice_portal_only', 'receipt_notifications')
+TABLES = ('charging_settings','receipt_copy_recipients','charging_packets','finance_imports','portal_translations','notice_expirations','receipt_revisions','receipts','receipt_sequences','apartments', 'memberships', 'sessions', 'attempts', 'summary', 'email_memberships', 'email_sessions', 'email_challenges', 'presentation', 'notices', 'administrators', 'resident_viewers', 'notice_notifications', 'committee_account', 'dashboard_sessions', 'notice_archives', 'notice_attachments', 'usage_events', 'monitoring_state', 'service_providers', 'regulations', 'notice_reads', 'notice_email_only', 'notice_portal_only', 'receipt_notifications')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS receipt_copy_recipients(apt INTEGER NOT NULL,email TEXT NOT NULL,role TEXT NOT NULL,starts BIGINT NOT NULL,PRIMARY KEY(apt,email,role));
+CREATE TABLE IF NOT EXISTS charging_settings(id INTEGER PRIMARY KEY CHECK(id=1), installer_email TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS charging_packets(id TEXT PRIMARY KEY, apt INTEGER NOT NULL, actor TEXT NOT NULL, created BIGINT NOT NULL, state TEXT NOT NULL, step INTEGER NOT NULL, details TEXT NOT NULL, signatures TEXT NOT NULL, template TEXT NOT NULL, template_hash TEXT NOT NULL, final_pdf TEXT NOT NULL, mail_state TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS charging_packets_apt ON charging_packets(apt,created);
 CREATE TABLE IF NOT EXISTS finance_imports(id TEXT PRIMARY KEY,source_version TEXT NOT NULL,actor TEXT NOT NULL,at BIGINT NOT NULL,payload TEXT NOT NULL);
