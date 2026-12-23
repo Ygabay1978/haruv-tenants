@@ -54,6 +54,7 @@ def normalize(body):
 
 def encoded(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'))
 def apply(c,body,actor):
+    if 'paymentReconciliation2026' in body:return apply_payment_reconciliation(c,body,actor)
     if 'history2026' in body:return apply_history(c,body,actor)
     data=normalize(body);ident=hashlib.sha256(encoded(data).encode()).hexdigest()
     preview=body.get('preview') is True
@@ -123,3 +124,58 @@ def apply_history(c,body,actor):
             c.execute('UPDATE apartments SET payload=? WHERE apt=?',(encoded(data),apt))
         return dict(report,saved=True)
 
+
+
+def apply_payment_reconciliation(c, body, actor):
+    """Apply a reviewed workbook allocation without recording a second transfer."""
+    entry=body.get('paymentReconciliation2026')
+    keys={'apt','month','expectedAmount','expectedPaid','expectedBalance','amount','balance','note'}
+    if set(body)-{'paymentReconciliation2026','preview','expectedRevision'} or not isinstance(entry,dict) or set(entry)!=keys:
+        raise ValueError('פרטי ההתאמה אינם תקינים')
+    apt,month=entry['apt'],entry['month']
+    if type(apt) is not int or not 1<=apt<=999 or type(month) is not int or not 1<=month<=12:
+        raise ValueError('דירה או חודש לא תקינים')
+    values={key:money(entry[key]) for key in ('expectedAmount','expectedPaid','expectedBalance','amount','balance')}
+    if min(values.values())<0 or values['amount']<=values['expectedAmount']:
+        raise ValueError('סכום ההתאמה אינו תקין')
+    note=entry['note']
+    if not isinstance(note,str) or not 1<=len(note.strip())<=600:
+        raise ValueError('יש לפרט את מקור ההתאמה')
+    prepared=dict(entry,**values,note=note.strip())
+    ident=hashlib.sha256(encoded(prepared).encode()).hexdigest()
+    with c.transaction(lock='finance-sync'):
+        previous=c.execute('SELECT id FROM finance_imports WHERE id=?',(ident,)).fetchone()
+        if previous:
+            return {'paymentReconciliation':True,'unchanged':True,'apt':apt}
+        row=c.execute('SELECT payload FROM apartments WHERE apt=?'+(' FOR UPDATE' if c.postgres else ''),(apt,)).fetchone()
+        if not row:
+            raise ValueError('דירה אינה קיימת')
+        data=json.loads(row['payload'])
+        months=data.get('monthlyPayments')
+        if int(data.get('year',2026))!=2026 or not isinstance(months,list) or len(months)!=12:
+            raise ValueError('כרטסת 2026 אינה זמינה')
+        actual=(money(months[month-1] or 0),money(data.get('paid')),money(data.get('due')))
+        expected=tuple(values[key] for key in ('expectedAmount','expectedPaid','expectedBalance'))
+        if actual!=expected:
+            raise ValueError('הכרטסת השתנתה מאז ההשוואה. יש לבדוק מחדש.')
+        if abs((actual[2]-values['balance'])-(values['amount']-actual[0]))>0.02:
+            raise ValueError('השינוי החודשי אינו תואם לשינוי ביתרה')
+        months[month-1]=values['amount']
+        paid=money(round(sum(value or 0 for value in months),2))
+        if abs(paid-(actual[1]+values['amount']-actual[0]))>0.02:
+            raise ValueError('סך התשלומים אינו תואם להתאמה')
+        notes=dict(data.get('paymentNotes') or {})
+        note=prepared['note']
+        prior=str(notes.get(str(month)) or '').strip()
+        notes[str(month)]=prior+'\n'+note if prior and prior!=note else note
+        data.update(paid=paid,due=values['balance'],paymentNotes=notes)
+        revision=hashlib.sha256(encoded([row['payload'],prepared]).encode()).hexdigest()
+        report={'paymentReconciliation':True,'revision':revision,'apt':apt,'month':month,'amount':values['amount'],'paid':paid,'balance':values['balance']}
+        if body.get('preview') is True:
+            return report
+        if body.get('expectedRevision')!=revision:
+            raise ValueError('יש לבדוק תצוגה מקדימה מחדש')
+        c.execute('UPDATE apartments SET payload=? WHERE apt=?',(encoded(data),apt))
+        c.execute('INSERT INTO finance_imports(id,source_version,actor,at,payload) VALUES(?,?,?,?,?)',
+                  (ident,'',actor,int(time.time()),encoded({'before':json.loads(row['payload']),'reconciliation':prepared})))
+        return dict(report,saved=True)
