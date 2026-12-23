@@ -170,6 +170,17 @@ def issue(c,body,issuer):
         row=c.execute('SELECT payload FROM apartments WHERE apt=?',(apt,)).fetchone()
         if not row:raise ValueError('הדירה אינה קיימת')
         snapshot=json.loads(row['payload'])
+        selected=body.get('mailTo')
+        delivery=None
+        if selected is not None:
+            if not isinstance(selected,str) or len(selected)>254:raise ValueError('כתובת מייל לא תקינה')
+            address=selected.strip().lower()
+            eligible=[role for role,key in [('owner','ownerContacts'),('tenant','tenantContacts')]
+                if permitted(kind,apt,[role])
+                and any(str(item.get('email') or '').strip().lower()==address for item in snapshot.get(key,[]))
+                and c.execute('SELECT 1 FROM email_memberships WHERE apt=? AND email=? AND role=? AND active=1',(apt,address,role)).fetchone()]
+            if len(eligible)!=1:raise ValueError('המייל אינו משויך לנמען מורשה בדירה')
+            delivery={'email':address,'role':eligible[0]}
         if year!=int(snapshot.get('year',2026)):raise ValueError('שנת הקבלה אינה תואמת לכרטסת')
         try:
             advance=Decimal(str(body.get('advance') or 0))
@@ -192,6 +203,8 @@ def issue(c,body,issuer):
         if existing:
             p=json.loads(existing['payload'])
             if existing['apt']!=apt or p['amount']!=float(amount) or p['months']!=months or existing['kind']!=kind:raise ValueError('האסמכתא כבר משויכת לקבלה אחרת')
+            if delivery and p.get('deliveryRecipient')!=delivery:
+                raise ValueError('קבלה לתשלום כבר קיימת ויש לוודא את הנמען לפני ניסיון חוזר')
             return dict(metadata(existing),created=False)
         c.execute('INSERT INTO receipt_sequences(year,last_number) VALUES(?,0) ON CONFLICT(year) DO NOTHING',(year,))
         seq=c.execute('SELECT last_number FROM receipt_sequences WHERE year=?',(year,)).fetchone()['last_number']+1
@@ -202,6 +215,7 @@ def issue(c,body,issuer):
         stamp=int(time.time());names=receipt_docs.months
         period=names[months[0]-1] if len(months)==1 else names[months[0]-1]+'–'+names[months[-1]-1]
         payload={'apt':apt,'year':year,'months':months,'kind':kind,'number':number,'amount':float(amount),'payer':payer,'date':paid_date.strftime('%d.%m.%Y'),'paymentDate':paid_date.isoformat(),'method':method,'reference':('אסמכתא: '+reference) if reference else 'ללא אסמכתא בנקאית','issueDate':datetime.now(ZoneInfo('Asia/Jerusalem')).strftime('%d.%m.%Y'),'description':('ועד בית' if kind=='dues' else 'טעינת רכב חשמלי')+' - '+period+' '+str(year),'note':paid_date.strftime('%d.%m.%Y')+' · '+method+(' · '+period if len(months)>1 else ''),'snapshot':snapshot,'issuer':issuer}
+        if delivery:payload['deliveryRecipient']=delivery
         if advance:
             extra=f' + ינואר {year+1} (חלקי) {advance:.2f} ₪'
             payload['description']+=extra
@@ -236,5 +250,6 @@ def amend_reference(c,body,actor):
         c.execute('INSERT INTO receipt_revisions VALUES(?,?,?,?,?,?,?,?,?)',(secrets.token_hex(16),ident,row['source_key'],row['payload'],row['pdf'],row['sha256'],int(time.time()),actor,new_reference))
         c.execute('UPDATE receipts SET source_key=?,payload=?,pdf=?,sha256=? WHERE id=?',(source_key,json.dumps(payload,ensure_ascii=False),base64.b64encode(pdf).decode(),hashlib.sha256(pdf).hexdigest(),ident))
         return {'id':ident,'number':row['number'],'updated':True,'reference':new_reference}
+
 
 

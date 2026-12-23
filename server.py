@@ -529,6 +529,23 @@ def app(env, start):
                         return respond({'id':ident,'mail':charging.deliver(c,ident,os.environ['OTP_SECRET'],ORIGIN,send_charging_email,retry=action=='retry')})
                     return respond({'error':'לא נמצא'},'404 Not Found')
                 except ValueError as e:return respond({'error':str(e)},'400 Bad Request')
+            if path=='/api/admin/resident-updates':
+                if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל'},'403 Forbidden')
+                if method=='POST':
+                    try:
+                        if body.get('action')=='directory':
+                            return respond(directory_update.apply(c,body.get('directory'),email,sync_memberships=True))
+                        if body.get('action')=='receipt' and body.get('mailTo'):
+                            return respond(receipt_mail.issue(c,body,p,send_notice_emails))
+                        raise ValueError('פעולה לא מוכרת')
+                    except ValueError as error:return respond({'error':str(error)},'400 Bad Request')
+                return respond('''<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><title>עדכוני דיירים וקבלות</title><link rel="stylesheet" href="/charging.css">
+<main><h1>עדכוני דיירים וקבלות</h1><form><label>נתוני עדכון<textarea required rows="12" dir="ltr"></textarea></label><button>שמירת עדכון</button></form><p role="status"></p></main>
+<script>document.querySelector('form').onsubmit=async e=>{
+e.preventDefault();const f=e.currentTarget,s=document.querySelector('[role=status]'),b=f.querySelector('button');b.disabled=true;
+try{const data=JSON.parse(f.querySelector('textarea').value);const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const o=await r.json();s.textContent=JSON.stringify(o);}
+catch(err){s.textContent=err.message}finally{b.disabled=false}
+};</script></html>''',kind='text/html; charset=utf-8')
             if path=='/api/admin/contact-routing':
                 if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל'},'403 Forbidden')
                 if method=='POST':
@@ -740,6 +757,7 @@ status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
 
 
 

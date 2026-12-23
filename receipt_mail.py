@@ -15,6 +15,14 @@ def recipient(c,row):
     return address if membership else None
 
 def recipients(c,row):
+    chosen=json.loads(row['payload']).get('deliveryRecipient')
+    if chosen:
+        address,role=chosen['email'],chosen['role']
+        current=c.execute('SELECT payload FROM apartments WHERE apt=?',(row['apt'],)).fetchone()
+        contacts=json.loads(current['payload']).get('ownerContacts' if role=='owner' else 'tenantContacts',[]) if current else []
+        known=any(str(item.get('email') or '').strip().lower()==address for item in contacts)
+        allowed=c.execute('SELECT 1 FROM email_memberships WHERE apt=? AND email=? AND role=? AND active=1',(row['apt'],address,role)).fetchone()
+        return [address] if known and allowed and receipts.permitted(row['kind'],row['apt'],[role]) else []
     primary=recipient(c,row)
     result={primary} if primary else set()
     copies=c.execute("""SELECT r.email,r.role FROM receipt_copy_recipients r JOIN email_memberships g
@@ -58,3 +66,4 @@ def issue(c,body,issuer,sender):
     try:result['notification']=deliver(c,result['id'],sender)
     except Exception:result['notification']={'state':'unknown','recipients':0}
     return result
+
