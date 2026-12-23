@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const roles={tenant:'השוכר',owner:'בעל הדירה',installer:'המתקין'};
 const form=$('packet'),apt=$('apt');
-let requestId=crypto.randomUUID().replaceAll('-',''), listing=0;
+let requestId=crypto.randomUUID().replaceAll('-',''), listing=0, showAll=true, rendered='';
 function notice(text,error=false){
  $('status').textContent=text;
  $('status').classList.toggle('error',error);
@@ -34,31 +34,49 @@ function updateRoles(){
   }
  });
 }
-async function refresh(){
+async function refresh(quiet=false){
  const generation=++listing;
- $('packets').replaceChildren();
- if(!apt.value){$('empty').textContent='בחרו דירה כדי לראות את ההסכמים שלה.';return}
- $('empty').textContent='טוען הסכמים…';
- const result=await api('/api/admin/charging/packets?apt='+encodeURIComponent(apt.value));
+ const pick=showAll?'':apt.value;
+ if(!quiet)$('empty').textContent='טוען מצב חתימות…';
+ const result=await api('/api/admin/charging/packets'+(pick?'?apt='+encodeURIComponent(pick):''));
  if(generation!==listing)return;
- $('empty').textContent=result.packets.length?'':'טרם נפתחו הסכמי טעינה לדירה הזאת.';
+ $('empty').textContent=(pick?'דירה '+pick:'כל הדירות')+
+  (result.packets.length?' · '+result.packets.length+' סבבים':' · לא נמצאו סבבי חתימה');
+ const fingerprint=JSON.stringify(result.packets);
+ if(fingerprint===rendered)return;
+ rendered=fingerprint;
+ $('packets').replaceChildren();
  for(const item of result.packets){
   const row=put('article','',$('packets'));row.className='item';
-  const finished=item.state==='complete', expired=item.state==='expired';
-  put('strong',finished?'הסכם חתום':expired?'הסבב פג':item.state==='cancelled'?'סבב בוטל':'ממתין לחותם '+(item.step+1),row);
+  const finished=item.state==='complete', cancelled=item.state==='cancelled', current=item.signers[item.step];
+  const activeMail=item.mail['invite:'+item.step];
+  const title=finished?'הסכם חתום':cancelled?'הסבב הופסק':
+   activeMail==='failed'?'המייל לחותם הבא לא נשלח':
+   activeMail==='accepted'?'ממתין לחתימת '+(current?.role||'החותם הבא'):'ממתין לשליחת הבקשה לחותם הבא';
+  put('strong','דירה '+item.apt+' · '+title,row);
   const list=put('ol','',row);
-  item.signers.forEach((signer,i)=>put('li',signer.role+' · '+signer.name+' · '+signer.email+(i<item.step?' · נחתם':''),list));
+  item.signers.forEach((signer,i)=>{
+   let state=signer.signedAt?'חתם ב־'+signer.signedAt:
+    i<item.step?'חתם, מועד לא זמין':
+    cancelled?'הסבב הופסק':
+    i>item.step?'טרם הגיע תורו':
+    activeMail==='failed'?'שגיאת שליחה':
+    activeMail==='accepted'?'ממתין לחתימה':'ממתין לשליחת המייל';
+   put('li',signer.role+' · '+signer.name+' · '+state,list);
+  });
+  const pending=Object.entries(item.mail).some(([key,state])=>state!=='accepted'&&(finished?key.startsWith('final:'):key==='invite:'+item.step));
+  if(finished)put('p',pending?'ההסכם חתום. שליחת עותקים עדיין לא הושלמה.':'נשלחו עותקים לחותמים.',row);
   const actions=put('div','',row);actions.className='actions';
   if(finished){
    const a=put('a','הורדת ההסכם החתום',actions);a.href=item.download;a.className='button secondary';
   }
-  if(!expired&&item.state!=='cancelled'&&Object.values(item.mail).some(v=>v!=='accepted')){
+  if(!cancelled&&pending){
    const retry=put('button','ניסיון שליחה חוזר',actions);retry.type='button';retry.className='secondary';
    retry.onclick=()=>action(retry,'retry',item.id);
   }
   if(item.state==='open'){
-   const cancel=put('button','ביטול הסבב',actions);cancel.type='button';cancel.className='secondary';
-   cancel.onclick=()=>{if(confirm('לבטל את סבב החתימה? הקישור שנשלח יפסיק לעבוד.'))action(cancel,'cancel',item.id)};
+   const cancel=put('button','הפסקת הסבב',actions);cancel.type='button';cancel.className='secondary';
+   cancel.onclick=()=>{if(confirm('להפסיק את הסבב? לא ניתן יהיה לחתום אחרי ההפסקה.'))action(cancel,'cancel',item.id)};
   }
  }
 }
@@ -71,7 +89,9 @@ async function action(button,kind,id){
  }catch(e){notice(e.message,true)}finally{button.disabled=false}
 }
 $('rented').onchange=updateRoles;
-apt.onchange=()=>refresh().catch(e=>notice(e.message,true));
+apt.onchange=()=>{showAll=!apt.value;refresh().catch(e=>notice(e.message,true))};
+$('all-packets').onclick=()=>{showAll=true;refresh().catch(e=>notice(e.message,true))};
+$('refresh-packets').onclick=()=>refresh().catch(e=>notice(e.message,true));
 form.onsubmit=async e=>{
  e.preventDefault();
  const data=new FormData(form),rented=data.get('rented')==='yes';
@@ -95,7 +115,8 @@ form.onsubmit=async e=>{
   const data=await api('/api/admin/context');
   for(const row of data.apartments){const option=put('option','דירה '+row.apt,apt);option.value=row.apt}
   const initial=new URLSearchParams(location.search).get('apt');
-  if(initial)apt.value=initial;
+  if(initial){apt.value=initial;showAll=!apt.value}
   updateRoles();form.hidden=false;$('registry').hidden=false;await refresh();
+  setInterval(()=>{if(!document.hidden)refresh(true).catch(()=>{})},30000);
  }catch(e){notice(e.message,true)}
 })();

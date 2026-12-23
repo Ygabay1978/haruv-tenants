@@ -27,7 +27,6 @@ form.onsubmit=async e=>{
   const install=installer?Object.fromEntries(new FormData(form)):{};
   const result=await call('submit',{...base,consent:$('consent').checked,ink:canvas.toDataURL('image/png').split(',')[1],installer:install});
   form.hidden=true;
-  history.replaceState(null,'',location.pathname);
   message(result.mailFailed?'החתימה נשמרה. הוועד יטפל בשליחה החוזרת של המייל.':result.complete?'החתימה נשמרה וההסכם הושלם. העותק החתום נשלח לכל החותמים.':'החתימה נשמרה. הבקשה עוברת לחותם הבא.');
  }catch(e){message(e.message,true)}finally{$('submit').disabled=false}
 };
@@ -35,6 +34,15 @@ form.onsubmit=async e=>{
  try{
   if(!/^[a-f0-9]{32}$/.test(id||'')||!/^[a-f0-9]{64}$/.test(proof||''))throw new Error('יש לפתוח את הקישור האישי שנשלח בדוא״ל');
   const details=await call('info',base);
+  if(details.state==='cancelled'){
+   message('ועד הבית הפסיק את סבב החתימות. אין צורך בפעולה נוספת.');
+   return;
+  }
+  if(!details.canSign){
+   const when=details.signedAt?' בתאריך '+details.signedAt:'';
+   message('החתימה שלך נשמרה'+when+(details.state==='complete'?'. סבב החתימות הושלם.':'. הסבב ממתין כעת לחתימת '+details.waitingFor+'.'));
+   return;
+  }
   const pdf=await call('document',base,true);
   $('agreement').href=URL.createObjectURL(pdf);
   $('title').textContent='חותם '+details.step+' מתוך '+details.total+' · '+details.role;

@@ -21,7 +21,6 @@ ROOT = Path(__file__).parent
 TEMPLATE = ROOT / 'static' / 'HaruvManagedCharging.pdf'
 ROLES = {'tenant': 'השוכר', 'owner': 'בעל הדירה', 'installer': 'המתקין'}
 INSTALLER_FIELDS = ('license', 'panel', 'circuit', 'serial')
-MAX_AGE = 30 * 86400
 MAIL_PENDING = 'pending'
 MAIL_ACCEPTED = 'accepted'
 MAIL_FAILED = 'failed'
@@ -55,20 +54,23 @@ def token(secret, ident, step):
 
 def status(c, row):
     data = json.loads(row['details'])
+    signed={record['step']:time_label(record['at']) for record in json.loads(row['signatures'])}
     return {
-        'id': row['id'], 'apt': row['apt'], 'state': 'expired' if row['state']=='open' and row['created']+MAX_AGE<time.time() else row['state'], 'step': row['step'],
+        'id': row['id'], 'apt': row['apt'], 'state': row['state'], 'step': row['step'],
         'created': row['created'], 'signers': [
-            {'role': ROLES[s['role']], 'name': s['name'], 'email': s['email']}
-            for s in data['signers']
+            {'role': ROLES[signer['role']], 'name': signer['name'], 'email': signer['email'],
+             'signedAt': signed.get(i)}
+            for i,signer in enumerate(data['signers'])
         ], 'mail': json.loads(row['mail_state']),
         'download': f"/api/admin/charging/download?id={row['id']}" if row['state']=='complete' else None,
     }
 
 
-def list_packets(c, apt):
-    return [status(c, row) for row in c.execute(
-        'SELECT id,apt,details,state,step,created,mail_state FROM charging_packets WHERE apt=? ORDER BY created DESC', (apt,)
-    ).fetchall()]
+def list_packets(c, apt=None):
+    sql='SELECT id,apt,details,state,step,created,mail_state,signatures FROM charging_packets'
+    if apt is not None:sql+=' WHERE apt=?'
+    rows=c.execute(sql+' ORDER BY created DESC,id DESC',() if apt is None else (apt,)).fetchall()
+    return [status(c,row) for row in rows]
 
 
 def create(c, body, actor, validate_email):
@@ -112,8 +114,7 @@ def create(c, body, actor, validate_email):
             if existing['actor']!=actor or existing['apt']!=apt or existing['details']!=write_json(details):
                 raise ValueError('מזהה הבקשה כבר בשימוש')
             return ident
-        if c.execute("SELECT 1 FROM charging_packets WHERE apt=? AND state='open' AND created>?",
-                     (apt,now-MAX_AGE)).fetchone():
+        if c.execute("SELECT 1 FROM charging_packets WHERE apt=? AND state='open'",(apt,)).fetchone():
             raise ValueError('כבר יש לדירה סבב חתימה פעיל')
         c.execute('INSERT INTO charging_packets VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                   (ident,apt,actor,now,'open',0,write_json(details),'[]',base64.b64encode(raw).decode(),
@@ -122,20 +123,39 @@ def create(c, body, actor, validate_email):
     return ident
 
 
+def signing_access(c, ident, proof, secret):
+    row=packet(c,ident)
+    if not isinstance(proof,str) or not re.fullmatch(r'[a-f0-9]{64}',proof):
+        raise ValueError('יש לפתוח את הקישור האישי שנשלח במייל')
+    signers=json.loads(row['details'])['signers']
+    allowed=range(min(row['step']+1,len(signers)))
+    index=next((i for i in allowed if hmac.compare_digest(proof,token(secret,ident,i))),None)
+    if index is None:
+        raise ValueError('יש לפתוח את הקישור האישי שנשלח במייל')
+    return row,index
+
+
 def authenticated(c, ident, proof, secret):
-    row = packet(c, ident)
-    if row['state']!='open' or row['created']+MAX_AGE < time.time() or not isinstance(proof,str) or not hmac.compare_digest(proof,token(secret,ident,row['step'])):
-        raise ValueError('הקישור פג, כבר נוצל או אינו תקף')
+    row,index=signing_access(c,ident,proof,secret)
+    if row['state']=='cancelled':
+        raise ValueError('הוועד הפסיק את סבב החתימות')
+    if row['state']!='open' or index!=row['step']:
+        raise ValueError('החתימה שלך כבר נשמרה')
     return row
 
 
-def signer_info(row):
-    info = json.loads(row['details'])
-    signer = info['signers'][row['step']]
+def signer_info(row, index=None):
+    info=json.loads(row['details'])
+    index=row['step'] if index is None else index
+    signer=info['signers'][index]
+    signature=next((r for r in json.loads(row['signatures']) if r['step']==index),None)
     return {'apt':row['apt'],'name':signer['name'],'email':signer['email'],
             'role':ROLES[signer['role']],'installer':signer['role']=='installer',
-            'parking':info['parking'],'level':info['level'],'step':row['step']+1,
-            'total':len(info['signers'])}
+            'parking':info['parking'],'level':info['level'],'step':index+1,
+            'total':len(info['signers']),'state':row['state'],
+            'signedAt':time_label(signature['at']) if signature else None,
+            'canSign':row['state']=='open' and index==row['step'],
+            'waitingFor':ROLES[info['signers'][row['step']]['role']] if row['state']=='open' else None}
 
 
 def validate_ink(encoded):
@@ -288,7 +308,7 @@ def deliver(c, ident, secret, origin, mailer, retry=False):
     row=packet(c,ident)
     signers=json.loads(row['details'])['signers']
     step=row['step']
-    if row['state']=='open' and row['created']+MAX_AGE >= time.time():
+    if row['state']=='open':
         targets=[('invite:'+str(step),step)]
     elif row['state']=='complete':
         targets=[('final:'+str(i),i) for i in range(len(signers))]

@@ -134,7 +134,7 @@ def send_charging_email(address,apt,link,pdf,key):
         raise RuntimeError('Email not configured')
     if link:
         title='בקשת חתימה על הסכם להתקנת עמדת טעינה לרכב חשמלי'
-        message=f'הגיע תורך לחתום על הסכם ההתקנה של דירה {apt}. הקישור אישי ותקף עד לחתימה או עד תום 30 יום מפתיחת הסבב.'
+        message=f'הגיע תורך לחתום על הסכם ההתקנה של דירה {apt}. הקישור אישי ונשאר זמין כל עוד הוועד לא ביטל את הסבב. אם כבר חתמת, הקישור יציג את סטטוס החתימה שלך.'
         html_body=f'<p>{escape(message)}</p><p><a href="{escape(link,quote=True)}">פתיחת ההסכם לחתימה</a></p>'
         text_body=message+'\n'+link
     else:
@@ -341,9 +341,12 @@ def app(env, start):
         if method=='POST' and path in ('/api/charging/info','/api/charging/document','/api/charging/submit'):
             try:
                 ident, proof=body.get('id'),body.get('proof')
-                row=charging.authenticated(c,ident,proof,os.environ['OTP_SECRET'])
-                if path.endswith('/info'):return respond(charging.signer_info(row))
-                if path.endswith('/document'):return respond(base64.b64decode(row['template']),kind='application/pdf')
+                if path.endswith(('/info','/document')):
+                    row,index=charging.signing_access(c,ident,proof,os.environ['OTP_SECRET'])
+                    if path.endswith('/info'):return respond(charging.signer_info(row,index))
+                    if row['state']!='open' or index!=row['step']:
+                        return respond({'error':'הקישור זמין למעקב בלבד בשלב זה'},'403 Forbidden')
+                    return respond(base64.b64decode(row['template']),kind='application/pdf')
                 done=charging.sign(c,ident,proof,os.environ['OTP_SECRET'],body)
                 mail=charging.deliver(c,ident,os.environ['OTP_SECRET'],ORIGIN,send_charging_email)
                 return respond({'complete':done,'mailFailed':'failed' in mail.values()})
@@ -511,8 +514,8 @@ def app(env, start):
                     query=parse_qs(env.get('QUERY_STRING','')[:200])
                     if action=='packets' and method=='GET':
                         apt_value=query.get('apt',[''])[0]
-                        if not re.fullmatch(r'[0-9]{1,3}',apt_value):raise ValueError('יש לבחור דירה')
-                        return respond({'packets':charging.list_packets(c,int(apt_value))})
+                        if apt_value and not re.fullmatch(r'[0-9]{1,3}',apt_value):raise ValueError('יש לבחור דירה')
+                        return respond({'packets':charging.list_packets(c,int(apt_value) if apt_value else None)})
                     if action=='download' and method=='GET':
                         row=charging.packet(c,query.get('id',[''])[0])
                         if row['state']!='complete':raise ValueError('ההסכם טרם הושלם')
