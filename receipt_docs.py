@@ -134,8 +134,8 @@ def render(e):
 
 
 
-def payment_ledger(apt,data):
-    """Shareable building dues ledger for one apartment and reporting year."""
+def payment_ledger(apt,data,origin):
+    """Complete resident payment statement with authenticated receipt links."""
     import math
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -144,64 +144,126 @@ def payment_ledger(apt,data):
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
     from reportlab.lib.styles import ParagraphStyle
 
-    def rtl(value):
-        return get_display(str(value),base_dir='R')
+    def rtl(text):
+        return get_display(str(text),base_dir='R')
 
     def amount(value):
         if isinstance(value,(int,float)) and math.isfinite(value):
             return f'₪ {value:,.2f}'
         return '—'
 
+    def indexed(source,month,default=None):
+        if isinstance(source,dict):
+            return source.get(str(month),source.get(month,default))
+        if isinstance(source,list) and month<=len(source):
+            return source[month-1]
+        return default
+
+    def wrap(value,width=159):
+        return '\n'.join(rtl(line) for part in str(value).splitlines()
+                         for line in simpleSplit(part,'Num',9,width))
+
+    def date_label(value):
+        text=str(value or '').strip()
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2}',text):
+            return '/'.join(reversed(text.split('-')))
+        return text
+
+    def normalized_date(value):
+        text=date_label(value)
+        found=re.fullmatch(r'(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?',text)
+        if not found:return None
+        y=int(found[3] or year)
+        if y<100:y+=2000
+        try:return datetime(y,int(found[2]),int(found[1])).strftime('%d/%m/%Y')
+        except ValueError:return None
+
+    def table_style():
+        return TableStyle([('FONTNAME',(0,0),(-1,-1),'Num'),('FONTNAME',(0,0),(-1,0),'NumBold'),
+            ('FONTSIZE',(0,0),(-1,-1),9),('LEADING',(0,0),(-1,-1),13),
+            ('ALIGN',(0,0),(-1,-1),'RIGHT'),('VALIGN',(0,0),(-1,-1),'TOP'),
+            ('BACKGROUND',(0,0),(-1,0),HexColor('#224d78')),('TEXTCOLOR',(0,0),(-1,0),colors.white),
+            ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,HexColor('#f4f7fa')]),
+            ('BOTTOMPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7)])
+
     year=data.get('collection',{}).get('year',data.get('year',2026))
     output=BytesIO()
-    doc=SimpleDocTemplate(output,pagesize=A4,rightMargin=38,leftMargin=38,topMargin=39,bottomMargin=39,
-                          title=f'כרטסת תשלומי ועד הבית | דירה {apt}')
-    heading=ParagraphStyle('LedgerHeading',fontName='NumBold',fontSize=17,leading=24,alignment=2,textColor=HexColor('#172e47'))
+    doc=SimpleDocTemplate(output,pagesize=A4,rightMargin=37,leftMargin=37,topMargin=38,bottomMargin=39,
+                          title=f'כרטסת תשלומים | דירה {apt} | {year}')
+    heading=ParagraphStyle('LedgerHeading',fontName='NumBold',fontSize=18,leading=25,alignment=2,textColor=HexColor('#172e47'))
+    subheading=ParagraphStyle('LedgerSection',parent=heading,fontSize=13,leading=19)
     body=ParagraphStyle('LedgerText',fontName='Num',fontSize=10,leading=15,alignment=2,textColor=HexColor('#172e47'))
-
+    link_style=ParagraphStyle('LedgerLink',parent=body,fontSize=8,leading=12)
     def para(value,style=body):
         return Paragraph(escape(rtl(value)),style)
 
-    story=[para('ועד בניין חרוב | שתולים 57, תל אביב'),Spacer(1,12),
-           para('כרטסת תשלומי ועד הבית',heading),Spacer(1,6),
-           para(f'דירה {apt} | שנת {year}'),Spacer(1,5),
-           para('הופק ביום '+datetime.now(ZoneInfo('Asia/Jerusalem')).strftime('%d/%m/%Y')),
-           Spacer(1,14)]
-    summary=[('יתרה שנתית',data.get('due')),('שולם השנה',data.get('paid')),('חיוב חודשי',data.get('monthly'))]
-    overview=Table([[rtl(label) for label,_ in summary],[amount(value) for _,value in summary]],colWidths=[172]*3)
-    overview.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),'Num'),('ALIGN',(0,0),(-1,-1),'CENTER'),
-                                  ('BACKGROUND',(0,0),(-1,-1),HexColor('#edf3f9')),
-                                  ('TOPPADDING',(0,0),(-1,-1),8),('BOTTOMPADDING',(0,0),(-1,-1),8)]))
-    story.extend([overview,Spacer(1,18)])
-    rows=[[rtl(x) for x in ('פרטי תשלום','מספר קבלה','שולם','חודש')]]
-    payments=data.get('monthlyPayments') or []
-    history=data.get('paymentHistory2026') or []
-    notes=data.get('paymentNotes') or {}
-    files=data.get('receiptFiles') or []
-    references=data.get('monthlyReceipts') or []
-    for month,label in enumerate(months,1):
-        value=payments[month-1] if month<=len(payments) else None
-        numbers=[str(item['number']) for item in files if item.get('kind')=='dues' and item.get('year')==year and month in item.get('months',[])]
-        if not numbers and month<=len(references) and references[month-1]:
-            numbers=[str(references[month-1])]
-        note=notes.get(str(month),notes.get(month,'')) if isinstance(notes,dict) else ''
-        if not note:
+    def links_for(item):
+        number=para(item.get('number',''),link_style)
+        ident=item.get('id','')
+        if not origin.startswith('https://') or not re.fullmatch(r'[a-f0-9]{32}',ident):
+            return [number]
+        url=escape(origin.rstrip('/')+'/api/receipts/'+ident,quote=True)
+        view='<link href="'+url+'/view" color="#224d78">'+escape(rtl('צפייה'))+'</link>'
+        download='<link href="'+url+'/download" color="#224d78">'+escape(rtl('הורדה'))+'</link>'
+        return [number,Paragraph(download+' · '+view,link_style)]
+
+    def build_section(kind,ev=None):
+        is_ev=kind=='ev'
+        values=ev.get('months') or [] if is_ev else data.get('monthlyPayments') or []
+        notes=ev.get('paymentNotes') or {} if is_ev else data.get('paymentNotes') or {}
+        files=[f for f in data.get('receiptFiles') or [] if f.get('kind')==kind and f.get('year')==year]
+        history=data.get('paymentHistory2026') or []
+        rows=[[rtl(x) for x in ('קבלות','הערות ופירוט','תאריך תשלום','חיוב טעינה' if is_ev else 'שולם','חודש')]]
+        for month,label in enumerate(months,1):
+            value=indexed(values,month)
+            note=str(indexed(notes,month,'') or '').strip()
+            matched=[f for f in files if month in f.get('months',[])]
             dates=[]
-            for md,start,end,kind in history:
-                if kind!=7 and start<=month<=end and isinstance(md,int):
-                    date=f'{md%100:02d}/{md//100:02d}/{year}'
-                    if date not in dates:dates.append(date)
-            note=' · '.join(dates)
-        wrapped='\n'.join(rtl(line) for line in simpleSplit(str(note or '—'),'Num',9,226))
-        rows.append([wrapped,'\n'.join(numbers) or '—',amount(value),rtl(label)])
-    table=Table(rows,colWidths=[240,100,96,80],repeatRows=1)
-    table.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),'Num'),('FONTNAME',(0,0),(-1,0),'NumBold'),
-                               ('FONTSIZE',(0,0),(-1,-1),9),('LEADING',(0,0),(-1,-1),13),
-                               ('ALIGN',(0,0),(-1,-1),'RIGHT'),('VALIGN',(0,0),(-1,-1),'TOP'),
-                               ('BACKGROUND',(0,0),(-1,0),HexColor('#224d78')),
-                               ('TEXTCOLOR',(0,0),(-1,0),colors.white),
-                               ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,HexColor('#f4f7fa')]),
-                               ('BOTTOMPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7)]))
-    story.extend([table,Spacer(1,13),para('הכרטסת מפרטת את דמי ועד הבית. חיובי טעינת רכב מופיעים בנפרד בפורטל.')])
+            detail=[]
+            def add_date(value,suffix=''):
+                converted=normalized_date(value)
+                if not converted:return
+                key=(converted,suffix)
+                if all(k!=key for k,_ in dates):dates.append((key,converted+suffix))
+            for md,start,end,flag in history:
+                if (flag==7)!=is_ev or not start<=month<=end or not isinstance(md,int):continue
+                add_date(f'{md%100:02d}/{md//100:02d}/{year}',' · צ׳ק' if flag==6 else '')
+            for item in matched:add_date(item.get('paymentDate'))
+            for item in re.findall(r'(?<!\d)(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)(?!\d)',note):
+                add_date(item)
+            if is_ev:
+                meter=str(indexed(ev.get('monthNotes'),month,'') or '').strip()
+                if meter and meter!=note:
+                    if re.fullmatch(r'[\d,.]+',meter):meter+=' קוט״ש'
+                    detail.append(meter)
+                if indexed(ev.get('monthUnpaid'),month,False):
+                    detail.append('החיוב מסומן פתוח')
+            if note:detail.append(note)
+            receipts_for_month=[line for item in matched for line in links_for(item)]
+            if not receipts_for_month and not is_ev:
+                reference=indexed(data.get('monthlyReceipts'),month)
+                if reference:receipts_for_month=[para(reference,link_style)]
+            rows.append([receipts_for_month or '—',wrap('\n'.join(detail) or '—'),
+                         wrap('\n'.join(t for _,t in dates) or '—',86),
+                         amount(value),rtl(label)])
+        table=Table(rows,colWidths=[112,173,98,72,65],repeatRows=1,splitInRow=1)
+        table.setStyle(table_style())
+        return table
+
+    story=[para('ועד בניין חרוב | שתולים 57, תל אביב'),Spacer(1,9),
+           para('כרטסת תשלומים',heading),Spacer(1,5),
+           para(f'דירה {apt} | שנת {year} | הופק ביום '+datetime.now(ZoneInfo('Asia/Jerusalem')).strftime('%d/%m/%Y')),
+           Spacer(1,12)]
+    summary=[('יתרה שנתית לוועד',data.get('due')),('שולם השנה לוועד',data.get('paid')),('חיוב חודשי לוועד',data.get('monthly'))]
+    overview=Table([[rtl(label) for label,_ in summary],[amount(value) for _,value in summary]],colWidths=[173]*3)
+    overview.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),'Num'),('ALIGN',(0,0),(-1,-1),'CENTER'),
+        ('BACKGROUND',(0,0),(-1,-1),HexColor('#edf3f9')),('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
+    story.extend([overview,Spacer(1,10),para('דמי ועד הבית',subheading),Spacer(1,4),build_section('dues')])
+    ev=data.get('electricVehicle')
+    if isinstance(ev,dict) and ev:
+        from reportlab.platypus import PageBreak
+        story.extend([PageBreak(),para(f'טעינת רכב חשמלי | דירה {apt} | {year}',heading),
+                      Spacer(1,8),build_section('ev',ev)])
+    story.extend([Spacer(1,10),para('קישורי הקבלות נפתחים בפורטל לאחר התחברות לחשבון שמורשה לצפות בקבלה.')])
     doc.build(story)
     return output.getvalue()

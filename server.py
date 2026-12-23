@@ -560,9 +560,10 @@ status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map
                 row=c.execute('SELECT payload FROM apartments WHERE apt=?',(apt,)).fetchone()
                 if not row:return respond({'error':'הדירה לא נמצאה'},'404 Not Found')
                 data=portal_rules.resident_payload(row['payload'],apt,['committee'])
+                data['paymentNotes']=json.loads(row['payload']).get('paymentNotes',{})
                 data=receipts.add_to(c,apt,['committee'],data)
-                raw=receipts.receipt_docs.payment_ledger(apt,data)
-                name=f"כרטסת תשלומי ועד הבית דירה {apt} שנת {data.get('collection',{}).get('year',2026)}.pdf"
+                raw=receipts.receipt_docs.payment_ledger(apt,data,ORIGIN)
+                name=f"כרטסת תשלומים דירה {apt} שנת {data.get('collection',{}).get('year',2026)}.pdf"
                 return respond(raw,kind='application/pdf',extra=[('Content-Disposition',"attachment; filename*=UTF-8''"+quote(name))])
             if path=='/api/admin/finance/import' and method=='POST':
                 if dashboard_auth:return respond({'error':'יש להתחבר ישירות לפורטל לצורך סנכרון כספי'},'403 Forbidden')
@@ -739,6 +740,7 @@ status.textContent='עודכנו לדירה '+data.apt+' — '+data.contacts.map
         return respond({'error':'השירות אינו זמין כרגע. נא לפנות לוועד'},'503 Service Unavailable')
     finally:
         if c: c.close()
+
 
 
 
