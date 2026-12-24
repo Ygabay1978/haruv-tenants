@@ -320,3 +320,53 @@ html[lang] #portal .portal-welcome #resident-greeting{
   #portal .metric strong{font-size:clamp(18px,5.6vw,23px)}
   .help-contacts,.login-support .help-contacts{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Apartment contact cards and EV tariff dates */
+#portal .apartment-contacts{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;
+}
+#portal .apartment-contacts .people-group{
+  background:#fff;
+  border-color:var(--line);
+  padding:clamp(16px,2vw,24px);
+  text-align:start;
+}
+#portal .apartment-contacts .people-group:only-child{grid-column:1/-1}
+#portal .apartment-contacts .people-group h3{
+  margin:0;
+  padding-block-end:10px;
+  border-block-end:1px solid var(--line);
+}
+#portal .apartment-contacts .person{
+  display:grid;
+  justify-content:stretch;
+  justify-items:start;
+  grid-template-columns:minmax(0,1fr);
+  gap:2px;
+  margin:0;
+  padding:12px 0;
+}
+#portal .apartment-contacts .person:last-child{padding-block-end:0}
+#portal .apartment-contacts .person-name{
+  color:var(--ink);
+  font-size:1.125rem;
+  font-weight:700;
+}
+#portal .apartment-contacts .person-contact{
+  padding:0;
+  min-height:32px;
+  display:inline-flex;
+  align-items:center;
+  font-variant-numeric:tabular-nums;
+}
+#portal .ev-rate .ev-rate-effective{
+  margin-block-start:8px;
+  color:var(--ink);
+  font-weight:700;
+}
+#portal .ev-rate-effective time{unicode-bidi:isolate;white-space:nowrap}
+@media(max-width:700px){
+  #portal .apartment-contacts{grid-template-columns:minmax(0,1fr)}
+  #portal .apartment-contacts .person-contact{min-height:44px}
+}

@@ -218,7 +218,7 @@ function observeUsage(el,page,apt){el.dataset.usagePage=page;if(apt!==null&&apt!
 function clear(){window.HaruvDesign.clear();window.HaruvI18n?.clearPrivateTranslations();noticeViewObserver.disconnect();for(const timer of noticeViewTimers.values())clearTimeout(timer);noticeViewTimers.clear();noticeViewDone.clear();usageObserver.disconnect();usageSeen.clear();servicesLoaded=false;activePortalTab='apartment';for(const key of ['apartment','building','services','calendar','regulations']){if(!$(key+'-pane'))continue;$(key+'-pane').hidden=key!=='apartment';document.querySelector('[data-portal-tab="'+key+'"]').setAttribute('aria-selected',String(key==='apartment'))}usageApt=null;usagePreview=false;previewSelection=null;viewerContextLoaded=false;viewerApartments=[];closeApartmentPicker();$('viewer-apt').replaceChildren();$('viewer-apt-options')?.replaceChildren();syncApartmentPicker();$('viewer-controls').hidden=true;document.body.classList.add('login-mode');if($('access-dialog').open)$('access-dialog').close();$('access-detail').replaceChildren(); $('portal').hidden=true;$('help-contacts').replaceChildren();$('summary').removeAttribute('src');$('apartments').replaceChildren();renderCollectionWarnings([]);$('services-list').replaceChildren();$('services-disclaimer').textContent='';$('login').hidden=false;$('code').value=''; }
 function people(data,box){
   if(!Array.isArray(data.owners)&&!Array.isArray(data.tenants)) return;
-  const group=document.createElement('div');group.className='people';
+  const group=document.createElement('div');group.className='people apartment-contacts';
   for(const [label,key] of [['בעלי הדירה','owners'],['שוכרים','tenants']]){
     const names=Array.isArray(data[key])?data[key]:[];
     if(key==='tenants'&&!names.length) continue;
@@ -384,16 +384,27 @@ function evComparison(ev,limit,box){
   text('p',count===active.length?'ממוצע חודשי לפי '+count+' חודשי טעינה עם נתוני צריכה וחיוב.':'סכומי הצריכה והחיוב שנרשמו ב־'+active.length+' חודשים חולקו ב־'+count+' חודשי פעילות.',section);
   const grid=document.createElement('dl');grid.className='ev-comparison-grid';
   const usage=kwh.toLocaleString(window.HaruvI18n?.locale||'he-IL',{minimumFractionDigits:2,maximumFractionDigits:2});
-  for(const [kind,label,value,detail] of [
+  for(const [kind,label,value,detail,effectiveDate] of [
     ['usage','צריכה ממוצעת',usage,'קוט״ש בחודש'],
     ['current','חיוב ממוצע כיום',money(average('amount')),'0.63 ₪ לקוט״ש'],
-    ['estimate','תרחיש תעריף',money(kwh),'1.00 ₪ לקוט״ש'],
-    ['estimate','תרחיש תעריף',money(kwh*1.5),'1.50 ₪ לקוט״ש'],
+    ['estimate','תרחיש תעריף',money(kwh),'1.00 ₪ לקוט״ש','2027-01-01'],
+    ['estimate','תרחיש תעריף',money(kwh*1.5),'1.50 ₪ לקוט״ש','2027-06-01'],
   ]){
     const cell=document.createElement('div');cell.className='ev-rate ev-rate-'+kind;
     text('dt',label,cell);
     const amount=text('dd',value,cell);amount.dir='ltr';
     text('small',detail,amount).dir='rtl';
+    if(effectiveDate){
+      const [year,month,day]=effectiveDate.split('-').map(Number);
+      const language=window.HaruvI18n?.language||'he';
+      const prefix={he:'החל מ־',en:'From ',ar:'اعتبارًا من ',ru:'С '}[language]||'החל מ־';
+      const effective=text('small',prefix,amount);
+      effective.className='ev-rate-effective';
+      effective.dir=language==='he'||language==='ar'?'rtl':'ltr';
+      const date=text('time',day+'.'+month+'.'+year,effective);
+      date.dateTime=effectiveDate;
+      date.dir='ltr';
+    }
     grid.appendChild(cell);
   }
   section.appendChild(grid);
